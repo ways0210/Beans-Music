@@ -38,8 +38,6 @@ struct PlayerView: View {
     @State private var showSoftwareVolume = false
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
     /// 下载完成后直接弹原生分享（用户自行选择保存或转发）
-    @State private var shareFile: ShareFileItem?
-    @State private var sharedFileURL: URL?
     @State private var showAddToLocalPlaylist = false
     @State private var showPlayerSettings = false
     @AppStorage(FoliaPreferences.enabledKey) private var foliaStageEnabled = false
@@ -1031,9 +1029,6 @@ struct PlayerView: View {
         .sheet(isPresented: $showSoftwareVolume) {
             BeansSoftwareVolumeSheetHost()
                 .environmentObject(player)
-        }
-        .sheet(item: $shareFile, onDismiss: cleanupSharedFile) { item in
-            ShareSheet(items: [item.url])
         }
         .sheet(isPresented: $showAddToLocalPlaylist) {
             if let song {
@@ -5110,7 +5105,14 @@ struct PlayerView: View {
         UserDefaults.standard.set(quality.rawValue, forKey: ThirdPartyAudioQuality.downloadStorageKey)
         BeansHaptics.medium()
         ToastCenter.shared.show("开始下载：\(song.name)（\(quality.displayName)）")
-        let result = await DownloadManager.shared.download(song: song, quality: quality)
+        let downloadsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("BeansDownloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        let result = await DownloadManager.shared.download(
+            song: song,
+            quality: quality,
+            destinationDirectory: downloadsDirectory
+        )
         switch result {
         case .success(let downloadResult):
             if downloadResult.downgraded {
@@ -5122,21 +5124,10 @@ struct PlayerView: View {
                 "下载完成，弹出分享：\(song.name)（请求=\(downloadResult.requestedQuality.rawValue) 实际=\(downloadResult.actualQuality.rawValue)\(downloadResult.downgraded ? "，已自动降级" : "")）",
                 level: .info
             )
-            sharedFileURL = downloadResult.url
-            shareFile = ShareFileItem(url: downloadResult.url)
         case .failure(let error):
             BeansLogger.shared.log("下载失败：\(song.name) - \(error.localizedDescription)", level: .error)
             ToastCenter.shared.show("下载失败：\(error.localizedDescription)", duration: 3)
         }
-    }
-
-    /// 分享面板关闭后清理临时下载文件（不占用户存储）
-    private func cleanupSharedFile() {
-        if let url = sharedFileURL {
-            try? FileManager.default.removeItem(at: url)
-        }
-        sharedFileURL = nil
-        shareFile = nil
     }
 
     // MARK: - 动作

@@ -52,6 +52,38 @@ extension ThirdPartyAudioQuality {
 }
 
 /// 下载结果（downgraded 表示目标音质不可用，已自动降级）
+/// 下载文件名里歌名与歌手的先后顺序。
+enum DownloadNameOrder: String, CaseIterable, Identifiable {
+    case songFirst
+    case artistFirst
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .songFirst: return "歌名 - 歌手"
+        case .artistFirst: return "歌手 - 歌名"
+        }
+    }
+
+    static let storageKey = "beans.downloadNameOrder"
+
+    static var current: DownloadNameOrder {
+        DownloadNameOrder(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .songFirst
+    }
+
+    func fileName(name: String, artists: String) -> String {
+        let base: String
+        switch self {
+        case .songFirst: base = "\(name) - \(artists)"
+        case .artistFirst: base = "\(artists) - \(name)"
+        }
+        return base
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+    }
+}
+
 struct DownloadResult {
     let url: URL
     let requestedQuality: DownloadQuality
@@ -175,9 +207,7 @@ final class DownloadManager: ObservableObject {
             let dir = destinationDirectory ?? FileManager.default.temporaryDirectory
                 .appendingPathComponent("BeansShare", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let safeName = "\(song.name) - \(song.artists)"
-                .replacingOccurrences(of: "/", with: "-")
-                .replacingOccurrences(of: ":", with: "-")
+            let safeName = DownloadNameOrder.current.fileName(name: song.name, artists: song.artists)
             let actualQuality = resolved.actualQuality
             let ext = fileExtension(for: resolved.url, response: response, quality: actualQuality, fileURL: tempURL)
             let dest = availableDestination(

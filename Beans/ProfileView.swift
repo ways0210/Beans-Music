@@ -135,6 +135,7 @@ struct ProfileView: View {
     @AppStorage(BeansBackendSettings.publicIDRevisionKey) private var publicIDRevision = 0
 
     @State private var showHistory = false
+    @State private var showDownloadManager = false
 
     /// 统一账号登录面板（网易云 + QQ 音乐整合）
     @State private var showAccountHub = false
@@ -416,6 +417,38 @@ struct ProfileView: View {
         .padding(.top, 4)
     }
 
+    private var downloadManagerCard: some View {
+        Button {
+            BeansHaptics.tap()
+            showDownloadManager = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("下载管理")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("查看、删除或导出已下载的歌曲")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         let _ = theme.accent
         ZStack {
@@ -440,6 +473,7 @@ struct ProfileView: View {
                     if !hideDonation {
                         donationCard
                     }
+                    downloadManagerCard
                     easterEggCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
@@ -492,6 +526,9 @@ struct ProfileView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("请使用微信扫描上方二维码完成赞助。")
+        }
+        .sheet(isPresented: $showDownloadManager) {
+            DownloadLibraryView()
         }
         .sheet(isPresented: $showHistory) {
             HistoryView()

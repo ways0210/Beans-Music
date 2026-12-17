@@ -10,8 +10,8 @@ struct BatchDownloadSheet: View {
     let songs: [Song]
     let title: String
 
+    @AppStorage(DownloadNameOrder.storageKey) private var nameOrder: DownloadNameOrder = .songFirst
     @State private var selectedQuality: DownloadQuality
-    @State private var showShareSheet = false
 
     init(songs: [Song], title: String = "批量下载") {
         self.songs = songs
@@ -90,12 +90,6 @@ struct BatchDownloadSheet: View {
                             } label: {
                                 Label("取消下载", systemImage: "xmark.circle")
                             }
-                        } else if !downloader.downloadedFiles.isEmpty {
-                            Button {
-                                showShareSheet = true
-                            } label: {
-                                Label("分享已下载歌曲（\(downloader.downloadedFiles.count)）", systemImage: "square.and.arrow.up")
-                            }
                         }
 
                         if !downloader.failedSongs.isEmpty {
@@ -105,6 +99,15 @@ struct BatchDownloadSheet: View {
                                 .lineLimit(2)
                         }
                     }
+                }
+
+                Section("文件名顺序") {
+                    Picker("文件名顺序", selection: $nameOrder) {
+                        ForEach(DownloadNameOrder.allCases) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                    .disabled(downloader.isDownloading)
                 }
 
                 Section("下载音质") {
@@ -138,9 +141,6 @@ struct BatchDownloadSheet: View {
                     Button("关闭") { dismiss() }
                 }
             }
-        }
-        .sheet(isPresented: $showShareSheet) {
-            ShareSheet(items: downloader.downloadedFiles)
         }
         .onDisappear {
             if downloader.isDownloading {

@@ -322,7 +322,6 @@ struct DeveloperToolsView: View {
                 announcementEnabled = result.enabled
                 announcementText = result.announcement
                 announcementUpdatedAt = result.updatedAt
-                await RemoteControlStore.shared.refreshIfNeeded(force: true)
                 ToastCenter.shared.show(announcementEnabled ? "公告已开放" : "公告已关闭")
             } catch {
                 ToastCenter.shared.show(error.localizedDescription)

@@ -792,21 +792,13 @@ final class DeviceReporter {
             )
             NotificationCenter.default.post(name: .beansListeningStatsDidSync, object: nil)
         }
-        if let blocked = response.blocked {
-            let previous = UserDefaults.standard.bool(forKey: BeansBackendSettings.blockedKey)
-            UserDefaults.standard.set(blocked, forKey: BeansBackendSettings.blockedKey)
-            if previous != blocked {
-                NotificationCenter.default.post(name: .beansBackendBlockStateDidChange, object: nil)
-            }
+        // 本版本不再接受服务器下发的封禁 / 下载权限开关：本机始终可播放、可下载。
+        if UserDefaults.standard.bool(forKey: BeansBackendSettings.blockedKey) {
+            UserDefaults.standard.set(false, forKey: BeansBackendSettings.blockedKey)
+            NotificationCenter.default.post(name: .beansBackendBlockStateDidChange, object: nil)
         }
-        if let downloadUnlocked = response.downloadUnlocked {
-            // 后台取消解锁时会明确返回 false；不能只处理 true，
-            // 否则客户端会永久保留上一次的下载权限。
-            UserDefaults.standard.set(downloadUnlocked, forKey: BeansBackendSettings.downloadUnlockKey)
-        }
-        if let downloadGlobalEnabled = response.downloadGlobalEnabled {
-            UserDefaults.standard.set(downloadGlobalEnabled, forKey: BeansBackendSettings.downloadGlobalUnlockKey)
-        }
+        UserDefaults.standard.set(true, forKey: BeansBackendSettings.downloadUnlockKey)
+        UserDefaults.standard.set(true, forKey: BeansBackendSettings.downloadGlobalUnlockKey)
         FeedbackHistoryStore.shared.receiveServerReplies(response.feedbackReplies)
     }
 

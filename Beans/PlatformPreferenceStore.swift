@@ -19,12 +19,8 @@ final class PlatformPreferenceStore: ObservableObject {
     private init() {
         let saved = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
         var selected = saved.isEmpty
-            ? Set(SearchProvider.allCases.map(\.rawValue))
+            ? Set(SearchProvider.activeCases.map(\.rawValue))
             : Set(saved.map(Self.migrateRawValue))
-        if !saved.isEmpty, !UserDefaults.standard.bool(forKey: "beans.platforms.migrated.bilibili.v1") {
-            selected.insert(SearchProvider.bilibili.rawValue)
-            UserDefaults.standard.set(true, forKey: "beans.platforms.migrated.bilibili.v1")
-        }
         selectedRaw = selected
         orderedRaw = UserDefaults.standard.stringArray(forKey: Self.orderKey)?
             .map(Self.migrateRawValue) ?? []
@@ -33,7 +29,9 @@ final class PlatformPreferenceStore: ObservableObject {
     }
 
     var enabledSearchProviders: [SearchProvider] {
-        let list = orderedSearchProviders.filter { selectedRaw.contains($0.rawValue) }
+        let list = orderedSearchProviders
+            .filter { SearchProvider.activeCases.contains($0) }
+            .filter { selectedRaw.contains($0.rawValue) }
         return list.isEmpty ? [.netease] : list
     }
 
@@ -75,22 +73,13 @@ final class PlatformPreferenceStore: ObservableObject {
     }
 
     func resetToDefault() {
-        selectedRaw = Set(SearchProvider.allCases.map(\.rawValue))
+        selectedRaw = Set(SearchProvider.activeCases.map(\.rawValue))
         resetOrder()
         save()
     }
 
-    func applyRemoteEnabledProviders(_ providers: [SearchProvider]) {
-        let values = Set(providers.map(\.rawValue))
-        guard !values.isEmpty else { return }
-        selectedRaw = values
-        normalize()
-        save()
-        objectWillChange.send()
-    }
-
     func resetOrder() {
-        orderedRaw = SearchProvider.allCases.map(\.rawValue)
+        orderedRaw = SearchProvider.activeCases.map(\.rawValue)
         saveOrder()
         objectWillChange.send()
     }
@@ -107,7 +96,7 @@ final class PlatformPreferenceStore: ObservableObject {
     }
 
     private func normalize() {
-        let allowed = Set(SearchProvider.allCases.map(\.rawValue))
+        let allowed = Set(SearchProvider.activeCases.map(\.rawValue))
         selectedRaw = selectedRaw.intersection(allowed)
         if selectedRaw.isEmpty {
             selectedRaw = [SearchProvider.netease.rawValue]
@@ -119,7 +108,7 @@ final class PlatformPreferenceStore: ObservableObject {
     }
 
     private func normalizeOrder() {
-        let defaults = SearchProvider.allCases.map(\.rawValue)
+        let defaults = SearchProvider.activeCases.map(\.rawValue)
         var result = orderedRaw.filter { defaults.contains($0) }
         for raw in defaults where !result.contains(raw) {
             result.append(raw)
@@ -198,5 +187,20 @@ struct PlatformPreferencePicker: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+extension SearchProvider {
+    /// 已下线平台：不再出现在任何选择器、列表和搜索入口里。
+    static let retiredCases: Set<SearchProvider> = [.bilibili, .qishui]
+
+    static var activeCases: [SearchProvider] {
+        allCases.filter { !retiredCases.contains($0) }
+    }
+}
+
+extension LibraryProvider {
+    static var activeCases: [LibraryProvider] {
+        allCases.filter { !SearchProvider.retiredCases.contains($0.searchProvider) }
     }
 }

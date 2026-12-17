@@ -335,19 +335,8 @@ struct PlaylistView: View {
                     tracks = favorites.qqFavoriteSongs
                     BeansLogger.shared.log("QQ 我的喜欢页面网络结果为空，使用本地收藏回退 count=\(tracks.count)", level: tracks.isEmpty ? .warn : .info)
                 }
-            } else if playlist.source == .qishui {
-                let identifier = playlist.qishuiID ?? String(playlist.id)
-                let preserveVisibleTracks = !tracks.isEmpty
-                tracks = [] { partialSongs in
-                    guard !partialSongs.isEmpty else { return }
-                    guard !preserveVisibleTracks else { return }
-                    tracks = partialSongs
-                    loading = false
-                }
-            } else if playlist.source == .bilibili {
-                let identifier = playlist.bilibiliID ?? String(playlist.id)
-                let result = []
-                tracks = result.songs
+            } else if playlist.source == .qishui || playlist.source == .bilibili {
+                tracks = []
             } else if playlist.source == .kuwo || playlist.source == .migu {
                 tracks = try await AdditionalCatalogSearchAPI.playlistSongs(source: playlist.source, id: playlist.id)
             } else {

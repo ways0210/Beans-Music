@@ -75,9 +75,7 @@ struct CommentsSheet: View {
 
     var body: some View {
         Group {
-            if song.source == .bilibili {
-                BilibiliAudioCommentsPage(song: song)
-            } else if presentation == .reference {
+            if presentation == .reference {
                 referenceCommentsView
             } else {
                 standardCommentsView

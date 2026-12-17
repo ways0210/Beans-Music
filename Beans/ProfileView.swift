@@ -1674,9 +1674,6 @@ struct AccountHubSheet: View {
             KugouLoginSheet()
                 .environmentObject(theme)
         }
-        .sheet(isPresented: $showBilibiliLogin) {
-            BilibiliLoginSheet().environmentObject(theme)
-        }
         .confirmationDialog("退出网易云登录？", isPresented: $confirmNeteaseLogout, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) {
                 auth.logout()

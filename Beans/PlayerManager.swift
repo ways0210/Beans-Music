@@ -2,7 +2,6 @@ import AVFoundation
 import MediaPlayer
 import SwiftUI
 import UIKit
-import CiliCiliKit
 
 enum PlayMode: String, CaseIterable, Identifiable {
     case sequential
@@ -187,8 +186,6 @@ final class PlayerManager: NSObject, ObservableObject {
     /// 记录 QQ 官方 vkey 已经尝试过的 BR，官方地址实际打不开时继续换档位。
     private var attemptedQQOfficialBRsBySong: [String: Set<String>] = [:]
     private var activeQQOfficialBR: String?
-    private var bilibiliPlaybackAlternatives: [URL] = []
-    private var bilibiliRetryScheduled = false
     /// KVO 与 AVPlayerItemFailedToPlayToEndTime 可能同时报告同一次失败。
     private var playbackRecoveryInFlightSongKey: String?
     /// 同一首歌的多个 AVFoundation 失败回调只允许弹一次提示并自动切歌一次。
@@ -405,29 +402,6 @@ final class PlayerManager: NSObject, ObservableObject {
         queue = songs
         buildPlayOrder()
         jumpToOrderPosition(min(max(index, 0), songs.count - 1))
-    }
-
-    /// 由哔哩哔哩“听视频”模式复用 Beans 音频播放器，保留当前详情页的续播时间和播放意图。
-    func playBilibiliAudio(_ song: Song, context: [Song] = [], resumeAt: TimeInterval = 0, shouldResume: Bool = true) {
-        guard song.source == .bilibili, ensurePlaybackAllowed() else { return }
-        let videos = context.filter { $0.source == .bilibili }
-        queue = videos.contains(where: { $0.identityKey == song.identityKey }) ? videos : [song] + videos
-        currentIndex = queue.firstIndex { $0.identityKey == song.identityKey } ?? 0
-        buildPlayOrder()
-        orderPosition = playMode == .shuffle ? (playOrder.firstIndex(of: currentIndex) ?? 0) : currentIndex
-        loadCurrent(resumeAt: resumeAt, autoplay: shouldResume)
-    }
-
-    // Apply a resolved list without replacing the AVPlayer or losing its playhead.
-    func updateBilibiliAudioContext(_ context: [Song], currentSongKey: String) {
-        guard currentSong?.identityKey == currentSongKey,
-              let index = context.firstIndex(where: { $0.identityKey == currentSongKey }),
-              context.allSatisfy({ $0.source == .bilibili }) else { return }
-        queue = context
-        currentIndex = index
-        buildPlayOrder()
-        orderPosition = playMode == .shuffle ? (playOrder.firstIndex(of: currentIndex) ?? 0) : currentIndex
-        savePersistedPlaybackState()
     }
 
     /// 追加后台继续加载的私人漫游歌曲，不打断当前歌曲或重置播放位置。
@@ -756,17 +730,6 @@ final class PlayerManager: NSObject, ObservableObject {
         return String(format: "%d:%02d", sleepTimerRemaining / 60, sleepTimerRemaining % 60)
     }
 
-    func pauseForBilibiliVideo() {
-        guard isPlaying || isBuffering else { return }
-        loadGeneration += 1
-        webDAVLoadTask?.cancel()
-        webDAVLoadTask = nil
-        isBuffering = false
-        bilibiliPlaybackAlternatives = []
-        bilibiliRetryScheduled = false
-        pausePlayback()
-    }
-
     private func pausePlayback() {
         clearAudioRecoveryIntent()
         isPlaying = false
@@ -855,8 +818,6 @@ final class PlayerManager: NSObject, ObservableObject {
         clearAudioRecoveryIntent()
         loadGeneration += 1
         let generation = loadGeneration
-        bilibiliPlaybackAlternatives = []
-        bilibiliRetryScheduled = false
         thirdPartyRetryExcludedHostsBySong.removeValue(forKey: song.identityKey)
         attemptedThirdPartyQualitiesBySong.removeValue(forKey: song.identityKey)
         attemptedQQOfficialBRsBySong.removeValue(forKey: song.identityKey)
@@ -912,8 +873,6 @@ final class PlayerManager: NSObject, ObservableObject {
         }
         Task {
             var urlString: String?
-            var bilibiliURLs: [URL] = []
-            var bilibiliErrorMessage: String?
             var resolvedThirdParty: UnblockService.Resolved?
             var qqOfficialBR: String?
             var attemptedQQOfficialBRs: [String] = []
@@ -933,16 +892,7 @@ final class PlayerManager: NSObject, ObservableObject {
                 qqOfficialBR = nil
                 attemptedQQOfficialBRs = []
                 guard generation == self.loadGeneration else { return }
-                if song.source == .bilibili {
-                    do {
-                        bilibiliURLs = try await BilibiliAPI.shared.playbackURLs(for: song, quality: quality)
-                        urlString = bilibiliURLs.first?.absoluteString
-                    } catch is CancellationError { return }
-                    catch {
-                        bilibiliErrorMessage = error.localizedDescription
-                        BeansLogger.shared.log("B站播放解析失败：\(song.bilibiliID ?? "unknown")｜\(error.localizedDescription)", level: .warn)
-                    }
-                } else if sourcePreference == .thirdParty {
+                if sourcePreference == .thirdParty {
                     resolvedThirdParty = await resolveThirdParty(
                         song: song,
                         quality: thirdPartyQuality,
@@ -1022,7 +972,7 @@ final class PlayerManager: NSObject, ObservableObject {
                     guard generation == self.loadGeneration else { return }
                     self.isBuffering = false
                     self.loadFailed = true
-                    let reason = bilibiliErrorMessage ?? "解析播放地址失败"
+                    let reason = "解析播放地址失败"
                     let failureMessage = beansLocalized(
                         "播放失败：\(self.playbackFailureMessage(for: song, reason: reason))",
                         "Playback failed: \(self.playbackFailureMessage(for: song, reason: reason, english: true))"
@@ -1037,7 +987,6 @@ final class PlayerManager: NSObject, ObservableObject {
             }
             await MainActor.run {
                 guard generation == self.loadGeneration else { return }
-                self.bilibiliPlaybackAlternatives = Array(bilibiliURLs.dropFirst())
                 self.setupPlayer(
                     url: url,
                     resumeAt: initialProgress,
@@ -1455,8 +1404,8 @@ final class PlayerManager: NSObject, ObservableObject {
                 "AVURLAssetHTTPHeaderFieldsKey": playbackHeaders
             ])
             item = AVPlayerItem(asset: asset)
-        } else if loadedSong.source == .bilibili || isBilibiliAudioHost(url.host) {
-            playbackHeaders = BilibiliAPI.headers
+        } else if isBilibiliAudioHost(url.host) {
+            playbackHeaders = [:]
             let asset = AVURLAsset(url: url, options: [
                 "AVURLAssetHTTPHeaderFieldsKey": playbackHeaders
             ])
@@ -1481,12 +1430,11 @@ final class PlayerManager: NSObject, ObservableObject {
                       self.currentSong?.identityKey == loadedSong.identityKey else { return }
                 if item.status == .readyToPlay { return }
                 guard item.status == .failed else { return }
-                if self.retryBilibiliIfNeeded(failedURL: url) { return }
                 if isThirdParty && self.retryThirdPartyIfNeeded(excludingHost: url.host) { return }
                 if !isThirdParty && self.retryQQOfficialIfNeeded() { return }
                 if !isThirdParty && self.fallbackQQToThirdPartyIfNeeded() { return }
                 if self.retryKugouAtStandardIfNeeded(error: item.error) { return }
-                let reason = loadedSong.source == .bilibili
+                let reason = false
                     ? "B站音频加载失败（\((item.error as NSError?)?.code ?? 0)），请检查网络或稍后重试"
                     : "AVPlayerItem 加载失败"
                 self.finishUnrecoverablePlaybackFailure(song: loadedSong, reason: reason)
@@ -1539,8 +1487,7 @@ final class PlayerManager: NSObject, ObservableObject {
                               self.currentSong?.identityKey == loadedSong.identityKey,
                               player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
                               !self.playbackConfirmed else { return }
-                        if self.retryBilibiliIfNeeded(failedURL: url) { return }
-                        if isThirdParty && self.retryThirdPartyIfNeeded(excludingHost: url.host) { return }
+                                if isThirdParty && self.retryThirdPartyIfNeeded(excludingHost: url.host) { return }
                         if !isThirdParty && self.retryQQOfficialIfNeeded() { return }
                         if !isThirdParty && self.fallbackQQToThirdPartyIfNeeded() { return }
                         if self.retryKugouAtStandardIfNeeded(error: item.error) { return }
@@ -1652,7 +1599,6 @@ final class PlayerManager: NSObject, ObservableObject {
             guard let self,
                   self.player?.currentItem === item,
                   self.currentSong?.identityKey == loadedSong.identityKey else { return }
-            if self.retryBilibiliIfNeeded(failedURL: url) { return }
             if !isThirdParty && self.retryQQOfficialIfNeeded() { return }
             if !isThirdParty && self.fallbackQQToThirdPartyIfNeeded() { return }
             if isThirdParty && self.retryThirdPartyIfNeeded(excludingHost: url.host) { return }
@@ -1662,33 +1608,6 @@ final class PlayerManager: NSObject, ObservableObject {
         updateNowPlaying()
     }
 
-    private func retryBilibiliIfNeeded(failedURL: URL) -> Bool {
-        guard let song = currentSong, song.source == .bilibili else { return false }
-        if bilibiliRetryScheduled { return true }
-        guard !bilibiliPlaybackAlternatives.isEmpty else { return false }
-        let generation = loadGeneration
-        let failedPlayer = player
-        let resume = progress
-        bilibiliRetryScheduled = true
-        stopListeningSegment()
-        isBuffering = true
-        DispatchQueue.main.async { [weak self, weak failedPlayer] in
-            guard let self, self.loadGeneration == generation,
-                  self.player === failedPlayer,
-                  self.currentSong?.identityKey == song.identityKey else { return }
-            self.bilibiliRetryScheduled = false
-            guard !self.bilibiliPlaybackAlternatives.isEmpty else { return }
-            let next = self.bilibiliPlaybackAlternatives.removeFirst()
-            BeansLogger.shared.log("B站音频切换备用节点：\(failedURL.host ?? "") → \(next.host ?? "")", level: .info)
-            self.player?.pause()
-            self.setupPlayer(url: next, resumeAt: resume)
-        }
-        return true
-    }
-
-    /// AVFoundation KVO callbacks are not guaranteed to arrive on the main
-    /// thread. Serialize callbacks that touch ObservableObject state before
-    /// reading or mutating the player model.
     private func performOnMain(_ work: @escaping () -> Void) {
         if Thread.isMainThread {
             work()
@@ -1845,7 +1764,7 @@ final class PlayerManager: NSObject, ObservableObject {
         case .qishui:
             candidates = (try? await QishuiAPI.shared.searchSongs(keyword: keyword, limit: 12)) ?? []
         case .bilibili:
-            candidates = (try? await BilibiliAPI.shared.searchSongs(keyword: keyword, limit: 12)) ?? []
+            candidates = []
         case .webdav: candidates = []
         }
         return bestMatchingSong(for: sourceSong, in: candidates)
@@ -2698,7 +2617,6 @@ final class PlayerManager: NSObject, ObservableObject {
     // MARK: - 系统正在播放
 
     private func updateNowPlaying() {
-        guard !CiliCiliRuntime.hasActivePlayback else { return }
         guard nowPlayingEnabled else {
             clearNowPlayingInfo()
             return
@@ -2775,7 +2693,6 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     private func publishNowPlayingInfo() {
-        guard !CiliCiliRuntime.hasActivePlayback else { return }
         guard nowPlayingEnabled, !nowPlayingInfo.isEmpty else { return }
         if isPlaying {
             let center = MPRemoteCommandCenter.shared()
@@ -2815,7 +2732,6 @@ final class PlayerManager: NSObject, ObservableObject {
             guard let self else { return .commandFailed }
             self.performOnMain { [weak self] in
                 guard let self else { return }
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 guard self.ensurePlaybackAllowed() else { return }
                 self.clearAudioRecoveryIntent()
                 self.player?.playImmediately(atRate: Float(self.rate))
@@ -2829,7 +2745,6 @@ final class PlayerManager: NSObject, ObservableObject {
             guard let self else { return .commandFailed }
             self.performOnMain { [weak self] in
                 guard let self else { return }
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 self.clearAudioRecoveryIntent()
                 self.isPlaying = false
                 self.stopListeningSegment()
@@ -2841,21 +2756,18 @@ final class PlayerManager: NSObject, ObservableObject {
         }
         center.nextTrackCommand.addTarget { [weak self] _ in
             self?.performOnMain { [weak self] in
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 self?.next()
             }
             return .success
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
             self?.performOnMain { [weak self] in
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 self?.previous()
             }
             return .success
         }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             self?.performOnMain { [weak self] in
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 self?.togglePlayPause()
             }
             return .success
@@ -2863,7 +2775,6 @@ final class PlayerManager: NSObject, ObservableObject {
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             self?.performOnMain { [weak self] in
-                guard !CiliCiliRuntime.hasActivePlayback else { return }
                 self?.seek(to: event.positionTime)
             }
             return .success

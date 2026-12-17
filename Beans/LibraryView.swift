@@ -316,9 +316,6 @@ struct LibraryView: View {
                 .environmentObject(player)
                 .modifier(BeansProfileSheetBackground())
         }
-        .sheet(isPresented: $showBilibiliLogin) {
-            BilibiliLoginSheet().environmentObject(theme)
-        }
         .confirmationDialog("音乐库平台", isPresented: $showLibraryPlatformMenu, titleVisibility: .visible) {
             ForEach(libraryProviders) { candidate in
                 Button {

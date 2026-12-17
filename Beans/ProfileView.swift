@@ -1853,7 +1853,11 @@ struct AccountHubSheet: View {
         }
         .buttonStyle(GlassPressButtonStyle(scale: 0.97))
     }
+}
 
+// MARK: - 设置页（外观 + 歌词翻译，从「我的」右上角齿轮进入）
+
+struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager

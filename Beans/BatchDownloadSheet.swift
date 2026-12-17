@@ -10,7 +10,6 @@ struct BatchDownloadSheet: View {
     let songs: [Song]
     let title: String
 
-    @AppStorage(DownloadNameOrder.storageKey) private var nameOrder: DownloadNameOrder = .songFirst
     @State private var selectedQuality: DownloadQuality
 
     init(songs: [Song], title: String = "批量下载") {
@@ -99,15 +98,6 @@ struct BatchDownloadSheet: View {
                                 .lineLimit(2)
                         }
                     }
-                }
-
-                Section("文件名顺序") {
-                    Picker("文件名顺序", selection: $nameOrder) {
-                        ForEach(DownloadNameOrder.allCases) { order in
-                            Text(order.title).tag(order)
-                        }
-                    }
-                    .disabled(downloader.isDownloading)
                 }
 
                 Section("下载音质") {

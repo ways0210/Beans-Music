@@ -126,6 +126,7 @@ struct ProfileView: View {
     @Environment(\.beansUsesSharedRootBackdrop) private var usesSharedRootBackdrop
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
     @AppStorage("beans.homeHeaderHideSort") private var homeHeaderHideSort = false
@@ -469,12 +470,7 @@ struct ProfileView: View {
                         header
                     }
                     customAvatarCard
-                    communityCard
-                    if !hideDonation {
-                        donationCard
-                    }
                     downloadManagerCard
-                    easterEggCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard
@@ -2564,12 +2560,13 @@ struct SettingsView: View {
     private var showPlaybackSettings: Bool { settingsMatches("播放 触感 锁屏 灵动岛 收藏") }
     private var showEqualizerSettings: Bool { settingsMatches("均衡器 音效") }
     private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入 缓存") }
-    private var showChangelogSettings: Bool { settingsMatches("更新 日志 版本") }
-    private var showSupportSettings: Bool { settingsMatches("帮助 反馈 声明 检查更新 诊断 日志 崩溃 卡死") }
+    private var showChangelogSettings: Bool { false }
+    private var showSupportSettings: Bool { false }
+    private var showDownloadNamingSettings: Bool { settingsMatches("命名 歌名 歌手 排序 下载 文件") }
     private var hasSettingsSearchResults: Bool {
         showAccountSettings || showAppearanceSettings || showPlatformSettings
             || showDynamicWallpaperSettings || showAudioSettings || showPlaybackSettings || showEqualizerSettings
-            || showBackupSettings || showChangelogSettings || showSupportSettings
+            || showBackupSettings || showDownloadNamingSettings
     }
 
     @ViewBuilder
@@ -2600,14 +2597,10 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var utilitySettingsGroup: some View {
-        if showBackupSettings || showChangelogSettings || showSupportSettings {
-            SettingsCatalogGroup {
-                if showBackupSettings { backupSection }
-                if showBackupSettings && (showChangelogSettings || showSupportSettings) { catalogDivider }
-                if showChangelogSettings { changelogSection }
-                if showChangelogSettings && showSupportSettings { catalogDivider }
-                if showSupportSettings { settingsSupportSection }
-            }
+        SettingsCatalogGroup {
+            if showBackupSettings { backupSection }
+            if showBackupSettings { catalogDivider }
+            if showDownloadNamingSettings { downloadNamingSection }
         }
     }
 
@@ -4252,6 +4245,38 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         }
     }
+    private var downloadNamingSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "textformat")
+                    .foregroundStyle(Color.beansAmber)
+                Text("下载文件命名")
+                    .font(BeansFont.appFont(15))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+
+            VStack(spacing: 10) {
+                Picker("下载文件命名", selection: $downloadNameOrder) {
+                    ForEach(DownloadNameOrder.allCases) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("保存到下载目录的歌曲文件会按这个顺序命名，例如「\(DownloadNameOrder.songFirst.title).flac」")
+                    .font(BeansFont.appFont(11))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        }
+    }
+
     private var backupSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {

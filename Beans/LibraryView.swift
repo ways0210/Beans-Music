@@ -138,7 +138,7 @@ struct LibraryView: View {
                 case .netease: return orderedNeteasePlaylists
                 case .qq: return orderedQQPlaylists
                 case .kugou: return orderedKugouPlaylists
-                case .qishui: return []
+                case .qishui, .bilibili: return []
                 }
             },
             set: { value in
@@ -146,7 +146,7 @@ struct LibraryView: View {
                 case .netease: auth.playlists = value
                 case .qq: qqPlaylists = value
                 case .kugou: kugouPlaylists = value
-                case .qishui: break
+                case .qishui, .bilibili: break
                 }
                 SyncedPlaylistOrderStore.shared.save(value, source: source.songSource)
             }
@@ -203,7 +203,7 @@ struct LibraryView: View {
                             case .netease: playlistsSection
                             case .qq: qqSection
                             case .kugou: kugouSection
-                            case .qishui: EmptyView()
+                            case .qishui, .bilibili: EmptyView()
                             }
                         case "最近播放":
                             historySection
@@ -647,7 +647,7 @@ struct LibraryView: View {
             await loadQQPlaylists(force: force)
         case .kugou:
             await loadKugouPlaylists(force: force)
-        case .qishui:
+        case .qishui, .bilibili:
             break
         }
     }

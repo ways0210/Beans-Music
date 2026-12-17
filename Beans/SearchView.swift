@@ -277,7 +277,9 @@ struct SearchView: View {
     @State private var provider: SearchCatalogProvider = .aggregate
     /// 搜索平台是页面内状态；保留进入搜索前的首页平台，避免搜索筛选意外影响首页。
     @State private var homeSourceSnapshot = UserDefaults.standard.string(forKey: "beans.homeSource") ?? SearchProvider.netease.rawValue
-    private var searchProviders: [SearchCatalogProvider] { SearchCatalogProvider.allCases }
+    private var searchProviders: [SearchCatalogProvider] {
+        SearchCatalogProvider.allCases.filter { $0 != .qishui && $0 != .bilibili }
+    }
     /// 已加载热门搜索的 provider（避免切 tab 反复加载）
     @State private var hotLoadedProvider: SearchCatalogProvider?
     @State private var resultType: SearchResultType = .all
@@ -1718,7 +1720,7 @@ struct SearchView: View {
     ) async -> [Song] {
         switch provider {
         case .aggregate:
-            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu, .qishui, .bilibili]
+            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu]
             let completedResults = await withTaskGroup(of: [Song].self, returning: [[Song]].self) { group in
                 for candidate in providers {
                     group.addTask {
@@ -1754,7 +1756,7 @@ struct SearchView: View {
     private func catalogArtists(keyword: String, provider: SearchCatalogProvider, limit: Int) async -> [Artist] {
         switch provider {
         case .aggregate:
-            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu, .qishui, .bilibili]
+            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu]
             let groups = await withTaskGroup(of: [Artist].self, returning: [[Artist]].self) { group in
                 for candidate in providers {
                     group.addTask { await self.catalogArtists(keyword: keyword, provider: candidate, limit: limit) }
@@ -1787,7 +1789,7 @@ struct SearchView: View {
     private func catalogAlbums(keyword: String, provider: SearchCatalogProvider, limit: Int) async -> [Album] {
         switch provider {
         case .aggregate:
-            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu, .qishui, .bilibili]
+            let providers: [SearchCatalogProvider] = [.netease, .qq, .kugou, .kuwo, .migu]
             let groups = await withTaskGroup(of: [Album].self, returning: [[Album]].self) { group in
                 for candidate in providers {
                     group.addTask { await self.catalogAlbums(keyword: keyword, provider: candidate, limit: limit) }

@@ -5,6 +5,7 @@ import UIKit
 struct ThirdPartySourceManagerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = UnblockSourceStore.shared
+    @ObservedObject private var updateCenter = SourceUpdateCenter.shared
 
     @State private var importMode: ThirdPartySourceImportMode = .paste
     @State private var importText = ""
@@ -229,6 +230,21 @@ struct ThirdPartySourceManagerSheet: View {
                     .font(BeansFont.appFont(15, .semibold))
                     .foregroundStyle(Color.beansLabel)
                 Spacer()
+                if updateCenter.updatableCount > 0 {
+                    Button {
+                        Task { await updateCenter.checkAll() }
+                    } label: {
+                        if updateCenter.isCheckingAll {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text(beansLocalized("检查更新", "Check updates"))
+                                .font(BeansFont.appFont(12, .medium))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.beansAmber)
+                    .disabled(updateCenter.isCheckingAll)
+                }
                 Text("\(visibleSources.count)")
                     .font(BeansFont.appFont(12))
                     .foregroundStyle(Color.beansComment)
@@ -264,7 +280,13 @@ struct ThirdPartySourceManagerSheet: View {
                                 checkSource(source)
                             },
                             isChecking: testingSourceID == source.id,
-                            checkResult: sourceCheckResults[source.id]
+                            checkResult: sourceCheckResults[source.id],
+                            onUpdate: {
+                                Task { await updateCenter.check(source) }
+                            },
+                            canUpdate: updateCenter.canUpdate(source),
+                            isUpdating: updateCenter.updatingIDs.contains(source.id),
+                            updateStatus: updateCenter.message(for: source.id)
                         )
                     }
                 }
@@ -313,9 +335,19 @@ struct ThirdPartySourceManagerSheet: View {
     }
 
     private func finishImport(_ sources: [ThirdPartySource]) async throws {
-        let normalized = sources.map { source in
+        let normalized = sources.map { source -> ThirdPartySource in
             var updated = source
-            updated.id = UUID().uuidString
+            // 同名或同地址的复制品视为同一条音源，直接原地覆盖，避免重复堆积。
+            if let existing = store.sources.first(where: { existing in
+                existing.name == source.name
+                    || (source.sourceURL != nil && existing.sourceURL == source.sourceURL)
+            }) {
+                updated.id = existing.id
+                updated.enabled = existing.enabled
+                if updated.sourceURL == nil { updated.sourceURL = existing.sourceURL }
+            } else {
+                updated.id = UUID().uuidString
+            }
             return updated
         }
         guard !normalized.isEmpty else {
@@ -377,6 +409,10 @@ private struct SourceRow: View {
     let onCheck: () -> Void
     let isChecking: Bool
     let checkResult: LXScriptSourceRunner.SourceCheckResult?
+    let onUpdate: () -> Void
+    let canUpdate: Bool
+    let isUpdating: Bool
+    let updateStatus: String?
 
     private var subtitle: String {
         let platform = source.headers["source"].map { ThirdPartySourcePlatform(code: $0).title } ?? ""
@@ -414,6 +450,12 @@ private struct SourceRow: View {
                             .foregroundStyle(Color.beansComment.opacity(0.86))
                             .lineLimit(2)
                     }
+                    if let updateStatus {
+                        Label(updateStatus, systemImage: updateStatus.hasPrefix("已更新到") || updateStatus.hasPrefix("已是最新") ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.circle")
+                            .font(BeansFont.appFont(11, .medium))
+                            .foregroundStyle(updateStatus.hasPrefix("已更新到") || updateStatus.hasPrefix("已是最新") ? Color.green : Color.beansComment)
+                            .lineLimit(2)
+                    }
                     if let checkResult {
                         Label(checkResult.message, systemImage: checkResult.isAvailable ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(BeansFont.appFont(11, .medium))
@@ -439,6 +481,23 @@ private struct SourceRow: View {
                         .foregroundStyle(Color.beansAmber)
                 }
                 .buttonStyle(GlassPressButtonStyle(scale: 0.96))
+
+                if canUpdate {
+                    Button(action: onUpdate) {
+                        if isUpdating {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 28, height: 28)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(Color.beansAmber)
+                                .frame(width: 28, height: 28)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isUpdating)
+                    .accessibilityLabel(beansLocalized("检查音源更新", "Check source update"))
+                }
 
                 Button(action: onCheck) {
                     if isChecking {

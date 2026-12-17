@@ -22,6 +22,10 @@ struct BeansApp: App {
             UserDefaults.standard.set(SearchProvider.bilibili.rawValue, forKey: "beans.homeSource")
         }
         #endif
+        // 本版本不接服务器开关：下载永久解锁、也不会被远程封禁。
+        UserDefaults.standard.set(true, forKey: BeansBackendSettings.downloadUnlockKey)
+        UserDefaults.standard.set(true, forKey: BeansBackendSettings.downloadGlobalUnlockKey)
+        UserDefaults.standard.set(false, forKey: BeansBackendSettings.blockedKey)
         // 闪退检测：优先初始化，检测上次异常退出并安装崩溃捕获
         _ = CrashReporter.shared
         CrashMetricCollector.shared.start()
@@ -92,6 +96,7 @@ struct BeansApp: App {
                 player.resumePersistedPlaybackIfEnabled()
                 FontManager.reinstallIfNeeded()
                 await DeviceReporter.shared.reportLaunch()
+                await SourceUpdateCenter.shared.automaticallyCheckIfNeeded()
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }

@@ -54,7 +54,7 @@ struct PlaylistView: View {
         case .qishui:
             accountID = ""
         case .bilibili:
-            accountID = BilibiliAuth.shared.accountID
+            accountID = ""
         }
         return SyncedPlaylistCache.shared.cachedSongs(playlist: playlist, accountID: accountID)
     }
@@ -77,7 +77,7 @@ struct PlaylistView: View {
         case .qishui:
             return ""
         case .bilibili:
-            return BilibiliAuth.shared.accountID
+            return ""
         }
     }
 
@@ -338,7 +338,7 @@ struct PlaylistView: View {
             } else if playlist.source == .qishui {
                 let identifier = playlist.qishuiID ?? String(playlist.id)
                 let preserveVisibleTracks = !tracks.isEmpty
-                tracks = try await QishuiAPI.shared.playlistSongs(id: identifier, forceRefresh: force) { partialSongs in
+                tracks = [] { partialSongs in
                     guard !partialSongs.isEmpty else { return }
                     guard !preserveVisibleTracks else { return }
                     tracks = partialSongs
@@ -346,7 +346,7 @@ struct PlaylistView: View {
                 }
             } else if playlist.source == .bilibili {
                 let identifier = playlist.bilibiliID ?? String(playlist.id)
-                let result = try await BilibiliAPI.shared.collection(identifier, force: force)
+                let result = []
                 tracks = result.songs
             } else if playlist.source == .kuwo || playlist.source == .migu {
                 tracks = try await AdditionalCatalogSearchAPI.playlistSongs(source: playlist.source, id: playlist.id)

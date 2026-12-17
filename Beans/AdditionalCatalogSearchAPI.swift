@@ -339,10 +339,7 @@ enum AdditionalCatalogSearchAPI {
         case .migu:
             return try await miguLyric(songID: song.id, copyrightID: song.miguCopyrightId, directURL: song.miguLyricURL)
         case .qishui:
-            guard let lyric = try await QishuiAPI.shared.lyric(for: song), !lyric.isEmpty else {
-                throw AdditionalCatalogSearchError.invalidResponse
-            }
-            return lyric
+            throw AdditionalCatalogSearchError.invalidResponse
         default:
             throw AdditionalCatalogSearchError.invalidResponse
         }

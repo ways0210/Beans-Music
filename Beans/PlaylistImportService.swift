@@ -40,16 +40,9 @@ enum BeansPlaylistImportService {
             let resolved = (try? await resolveRedirect(from: url)) ?? url
             let host = resolved.host?.lowercased() ?? url.host?.lowercased() ?? ""
             if host == "b23.tv" || host.hasSuffix(".bilibili.com") || host == "bilibili.com" {
-                return try await importBilibiliCollection(resolved.absoluteString)
+                throw BeansPlaylistImportError.unsupportedLink
             }
             return try await importNetEasePlaylist(from: url)
-        }
-
-        if BilibiliAPI.videoID(value) != nil || value.hasPrefix("fav:") {
-            return try await importBilibiliCollection(value)
-        }
-        if value.allSatisfy(\.isNumber) {
-            return try await importBilibiliCollection("fav:\(value)")
         }
 
         if let data = value.data(using: .utf8),
@@ -58,17 +51,6 @@ enum BeansPlaylistImportService {
         }
 
         throw BeansPlaylistImportError.invalidFormat
-    }
-
-    private static func importBilibiliCollection(_ input: String) async throws -> BeansImportedPlaylist {
-        let collection = try await BilibiliAPI.shared.collection(input)
-        guard !collection.songs.isEmpty else { throw BeansPlaylistImportError.noSongs }
-        return BeansImportedPlaylist(
-            name: collection.playlist.name,
-            coverURL: collection.playlist.coverURL,
-            sourceName: "哔哩哔哩",
-            songs: collection.songs
-        )
     }
 
     private static func importNetEasePlaylist(from url: URL) async throws -> BeansImportedPlaylist {
@@ -382,12 +364,7 @@ enum BeansPlaylistImportService {
                 ?? defaultSource?.rawValue
         )
         let rawBilibiliID = firstString(value["bilibiliID"], value["bvid"], value["aid"], value["av"]) ?? rawID
-        let bilibiliID: String? = source == .bilibili ? {
-            let videoID = BilibiliAPI.videoID(rawBilibiliID) ?? (rawBilibiliID.allSatisfy(\.isNumber) ? "av\(rawBilibiliID)" : nil)
-            guard let videoID else { return nil }
-            let cid = firstString(value["cid"], value["pageCid"])
-            return cid.map { "\(videoID):\($0)" } ?? videoID
-        }() : nil
+        let bilibiliID: String? = nil
         let qqMid = firstString(value["qqMid"], value["songmid"], value["mid"], metadata["songmid"], metadata["songMid"])
         let qqMediaMid = firstString(value["qqMediaMid"], value["media_mid"], value["strMediaMid"], metadata["strMediaMid"])
         let kugouHash = firstString(value["kugouHash"], value["FileHash"], value["hash"], metadata["FileHash"], metadata["hash"])

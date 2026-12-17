@@ -517,12 +517,9 @@ struct PlaylistSquareView: View {
                     ? try await KugouMusicAPI.shared.recommendPlaylists(limit: 12)
                     : try await KugouMusicAPI.shared.playlists(categoryID: category.remoteID ?? 0, limit: 30)
             case .qishui:
-                loadedPlaylists = try await QishuiAPI.shared.recommendedPlaylists(limit: 18)
+                loadedPlaylists = []
             case .bilibili:
-                loadedPlaylists = try await BilibiliAPI.shared.recommendedPlaylists(
-                    limit: 18,
-                    category: category.id == "bilibili-popular" ? "popular" : "music"
-                )
+                loadedPlaylists = []
             }
             guard isCurrent(requestedID, source: requestedSource, categoryID: category.id) else { return }
             let keepVisiblePlaylists = loadedPlaylists.isEmpty && !playlists.isEmpty
@@ -691,9 +688,9 @@ struct PlaylistSquareView: View {
                 // 酷狗歌单搜索接口不稳定，分类浏览保持可用。
                 results = []
             case .qishui:
-                results = (try? await QishuiAPI.shared.searchPlaylists(keyword: keyword, limit: 30)) ?? []
+                results = []
             case .bilibili:
-                results = (try? await BilibiliAPI.shared.searchPlaylists(keyword: keyword, limit: 30)) ?? []
+                results = []
             }
             guard !Task.isCancelled, requestedSource == source else { return }
             searchResults = results

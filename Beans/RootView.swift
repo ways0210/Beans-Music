@@ -159,7 +159,6 @@ struct RootView: View {
     @ObservedObject private var localLibrary = LocalLibraryStore.shared
     @ObservedObject private var qqAuth = QQMusicAuth.shared
     @ObservedObject private var kugouAuth = KugouMusicAuth.shared
-    @ObservedObject private var bilibiliPresentation = BilibiliPresentationState.shared
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
 
     @State private var selection: RootTab = .discover
@@ -175,7 +174,7 @@ struct RootView: View {
     @AppStorage("beans.tabIconStyle") private var tabIconStyleRaw = BeansTabIconStyle.sfSymbols.rawValue
     @State private var tabVisibility = BeansTabVisibility.load()
     @AppStorage("beans.queueOverlayPresented") private var queueOverlayPresented = false
-    @AppStorage("beans.homeSource") private var homeSourceRaw = SearchProvider.bilibili.rawValue
+    @AppStorage("beans.homeSource") private var homeSourceRaw = SearchProvider.netease.rawValue
     @AppStorage("beans.developer.homeFrameMeter") private var homeFrameMeterEnabled = true
     @AppStorage("beans.legacyTabCornerRadius") private var legacyTabCornerRadius = 32.0
     @AppStorage("beans.legacyTabWidth") private var legacyTabWidth = 356.0
@@ -305,7 +304,7 @@ struct RootView: View {
                     nativeTabs(isPadLandscape: false)
                         .modifier(
                             MiniPlayerAccessoryModifier(
-                                isActive: player.currentSong != nil && !queueOverlayPresented && !bilibiliPresentation.shouldHideBeansChrome,
+                                isActive: player.currentSong != nil && !queueOverlayPresented && true,
                                 showPlayer: $showPlayer,
                                 clock: player.clock,
                                 colorScheme: colorScheme,
@@ -313,7 +312,7 @@ struct RootView: View {
                             )
                         )
                         .toolbar(
-                            bilibiliPresentation.shouldHideBeansChrome ? .hidden : .visible,
+                            .visible,
                             for: .tabBar
                         )
                 } else {
@@ -1254,7 +1253,7 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             activeTabPage()
 
-            if !bilibiliPresentation.shouldHideBeansChrome {
+            if true {
                 legacyFloatingTabBar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

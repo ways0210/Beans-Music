@@ -69,12 +69,10 @@ struct LibraryView: View {
     @Environment(\.beansUsesSharedRootBackdrop) private var usesSharedRootBackdrop
     @ObservedObject private var qqAuth = QQMusicAuth.shared
     @ObservedObject private var kugouAuth = KugouMusicAuth.shared
-    @ObservedObject private var bilibiliAuth = BilibiliAuth.shared
     @ObservedObject private var platformPrefs = PlatformPreferenceStore.shared
 
     @State private var showHistory = false
     @State private var showWebDAV = false
-    @State private var selectedBilibiliVideo: Song?
     @State private var showLibraryPlatformMenu = false
     @State private var showProfile = false
     @State private var showSectionSort = false
@@ -97,10 +95,6 @@ struct LibraryView: View {
     @State private var kugouPlaylists: [Playlist] = []
     @State private var kugouLoading = false
     @State private var kugouSavedAt = Date.distantPast
-    @State private var bilibiliPlaylists: [Playlist] = []
-    @State private var bilibiliLoading = false
-    @State private var bilibiliSavedAt = Date.distantPast
-    @State private var showBilibiliLogin = false
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
     private var libraryProviders: [LibraryProvider] { platformPrefs.enabledLibraryProviders }
 
@@ -128,10 +122,6 @@ struct LibraryView: View {
         SyncedPlaylistOrderStore.shared.ordered(kugouPlaylists, source: .kugou)
     }
 
-    private var orderedBilibiliPlaylists: [Playlist] {
-        SyncedPlaylistOrderStore.shared.ordered(bilibiliPlaylists, source: .bilibili)
-    }
-
     private var qqCacheAccountID: String {
         let raw = qqAuth.rawUin
         return raw.isEmpty ? qqAuth.playlistUin : raw
@@ -149,7 +139,6 @@ struct LibraryView: View {
                 case .qq: return orderedQQPlaylists
                 case .kugou: return orderedKugouPlaylists
                 case .qishui: return []
-                case .bilibili: return orderedBilibiliPlaylists
                 }
             },
             set: { value in
@@ -158,7 +147,6 @@ struct LibraryView: View {
                 case .qq: qqPlaylists = value
                 case .kugou: kugouPlaylists = value
                 case .qishui: break
-                case .bilibili: bilibiliPlaylists = value
                 }
                 SyncedPlaylistOrderStore.shared.save(value, source: source.songSource)
             }
@@ -216,7 +204,6 @@ struct LibraryView: View {
                             case .qq: qqSection
                             case .kugou: kugouSection
                             case .qishui: EmptyView()
-                            case .bilibili: bilibiliSection
                             }
                         case "最近播放":
                             historySection
@@ -269,11 +256,6 @@ struct LibraryView: View {
         .sheet(isPresented: $showWebDAV) {
             WebDAVView().environmentObject(player)
         }
-        .fullScreenCover(item: $selectedBilibiliVideo) { song in
-            BilibiliNativeStandaloneStack(initialRoute: .video(song))
-                .environmentObject(player)
-                .environmentObject(theme)
-        }
         .sheet(isPresented: $showSectionSort) {
             SectionOrderSheet(
                 title: "音乐库板块排序",
@@ -304,10 +286,6 @@ struct LibraryView: View {
         .confirmationDialog("确定删除歌单「\(pendingDelete?.name ?? "")」吗？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("删除", role: .destructive) { confirmDeletePlaylist() }
             Button("取消", role: .cancel) {}
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .beansBilibiliLoginDidUpdate)) { _ in
-            guard source == .bilibili else { return }
-            Task { await loadBilibiliPlaylists(force: true) }
         }
         .sheet(isPresented: $showProfile) {
             ProfileView(forceHomeBackdrop: true)
@@ -671,8 +649,6 @@ struct LibraryView: View {
             await loadKugouPlaylists(force: force)
         case .qishui:
             break
-        case .bilibili:
-            await loadBilibiliPlaylists(force: force)
         }
     }
 
@@ -690,46 +666,6 @@ struct LibraryView: View {
         }
     }
 
-    private var bilibiliSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "哔哩哔哩收藏夹", trailing: bilibiliAuth.isLoggedIn ? "刷新" : nil) {
-                Task { await loadBilibiliPlaylists(force: true) }
-            }
-            if !bilibiliAuth.isLoggedIn {
-                VStack(spacing: 12) {
-                    EmptyStateView(icon: "play.rectangle", text: "登录哔哩哔哩后查看收藏夹")
-                    Button("扫码登录") { showBilibiliLogin = true }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.96, green: 0.31, blue: 0.50))
-                }
-            } else if bilibiliLoading {
-                LoadingStateView()
-            } else if orderedBilibiliPlaylists.isEmpty {
-                EmptyStateView(icon: "text.badge.plus", text: "暂无可显示的收藏夹")
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(orderedBilibiliPlaylists) { playlist in
-                        Button { openRoute(LibraryRoute.playlist(playlist)) } label: {
-                            HStack(spacing: 12) {
-                                CoverImage(url: playlist.coverURL, size: 56, cornerRadius: 12)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(playlist.name).font(BeansFont.appFont(15, .semibold)).foregroundStyle(Color.beansLabel).lineLimit(1)
-                                    Text("\(playlist.trackCount) 个视频 · \(playlist.creatorName)").font(BeansFont.appFont(12)).foregroundStyle(Color.beansComment).lineLimit(1)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.beansComment)
-                            }
-                            .padding(.vertical, 9)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    /// 我的 QQ 歌单（登录后从 QQ 音乐拉取）
     private var qqPlaylistsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "我的 QQ 歌单", trailing: qqAuth.isLoggedIn ? (qqPlaylists.isEmpty ? "新建" : "新建 · \(qqPlaylists.count) 个") : nil) {
@@ -902,35 +838,6 @@ struct LibraryView: View {
         kugouLoading = false
     }
 
-    private func loadBilibiliPlaylists(force: Bool = false) async {
-        guard bilibiliAuth.isLoggedIn else {
-            bilibiliPlaylists = []
-            bilibiliLoading = false
-            return
-        }
-        let cache = SyncedPlaylistCache.shared
-        let accountID = bilibiliAuth.accountID
-        if bilibiliPlaylists.isEmpty,
-           let cached = cache.cachedPlaylists(source: .bilibili, accountID: accountID) {
-            bilibiliPlaylists = cached.playlists
-            bilibiliSavedAt = cached.savedAt
-        }
-        if !force, !bilibiliPlaylists.isEmpty, Date().timeIntervalSince(bilibiliSavedAt) < cache.playlistTTL { return }
-        bilibiliLoading = bilibiliPlaylists.isEmpty
-        do {
-            let list = try await BilibiliAPI.shared.personalPlaylists()
-            if !list.isEmpty {
-                bilibiliPlaylists = list
-                bilibiliSavedAt = Date()
-                cache.savePlaylists(list, source: .bilibili, accountID: accountID)
-            }
-        } catch {
-            BeansLogger.shared.log("哔哩哔哩收藏夹同步失败：\(error.localizedDescription)", level: .error)
-            if bilibiliPlaylists.isEmpty { ToastCenter.shared.show(error.localizedDescription) }
-        }
-        bilibiliLoading = false
-    }
-
     private func fillQQPlaylistCovers(_ list: [Playlist]) async {
         let missing = list.filter { $0.coverURL == nil }
         guard !missing.isEmpty else { return }
@@ -1048,11 +955,7 @@ struct LibraryView: View {
 
     private func playFromHistory(_ song: Song) {
         if let index = player.history.firstIndex(of: song) {
-            if song.source == .bilibili {
-                selectedBilibiliVideo = song
-            } else {
-                player.play(songs: player.history, startAt: index)
-            }
+            player.play(songs: player.history, startAt: index)
         }
     }
 }

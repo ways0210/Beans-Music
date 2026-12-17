@@ -294,7 +294,6 @@ struct SearchView: View {
     @State private var errorMessage: String?
     @State private var showAddToPlaylist: Song?
     @State private var selectedArtist: Artist?
-    @State private var selectedBilibiliArtist: Artist?
     @State private var selectedAlbum: Album?
     @State private var selectedPlaylist: Playlist?
     @ObservedObject private var historyStore = SearchHistoryStore.shared
@@ -412,12 +411,6 @@ struct SearchView: View {
         }
         .sheet(item: $selectedArtist) { artist in
             ArtistHomeSheet(artist: artist).environmentObject(player)
-        }
-        .fullScreenCover(item: $selectedBilibiliArtist) { artist in
-            BilibiliNativeStandaloneStack(initialRoute: .up(artist))
-                .environmentObject(theme)
-                .environmentObject(auth)
-                .environmentObject(player)
         }
         .sheet(item: $selectedAlbum) { album in
             AlbumDetailView(album: album)
@@ -1636,11 +1629,7 @@ struct SearchView: View {
     }
 
     private func openArtist(_ artist: Artist) {
-        if artist.source == .bilibili {
-            selectedBilibiliArtist = artist
-        } else {
-            selectedArtist = artist
-        }
+        selectedArtist = artist
     }
 
     private func albumSearchResultCard(_ album: Album) -> some View {
@@ -1733,11 +1722,7 @@ struct SearchView: View {
         case .migu:
             return (try? await AdditionalCatalogSearchAPI.searchMigu(keyword: keyword, limit: limit)) ?? []
         case .qishui:
-            return (try? await QishuiAPI.shared.searchSongs(
-                keyword: keyword,
-                limit: limit,
-                onPartialResults: onPartialResults
-            )) ?? []
+            return []
         case .bilibili:
             return []
         case .netease:
@@ -1776,7 +1761,7 @@ struct SearchView: View {
         case .migu:
             return (try? await AdditionalCatalogSearchAPI.searchMiguArtists(keyword: keyword, limit: limit)) ?? []
         case .qishui:
-            return (try? await QishuiAPI.shared.searchArtists(keyword: keyword, limit: limit)) ?? []
+            return []
         case .bilibili:
             return []
         }
@@ -1809,7 +1794,7 @@ struct SearchView: View {
         case .migu:
             return (try? await AdditionalCatalogSearchAPI.searchMiguAlbums(keyword: keyword, limit: limit)) ?? []
         case .qishui:
-            return (try? await QishuiAPI.shared.searchAlbums(keyword: keyword, limit: limit)) ?? []
+            return []
         case .bilibili:
             return []
         }
@@ -1827,14 +1812,12 @@ struct SearchView: View {
             async let kugou = AdditionalCatalogSearchAPI.searchKugouPlaylists(keyword: keyword, limit: limit)
             async let kuwo = AdditionalCatalogSearchAPI.searchKuwoPlaylists(keyword: keyword, limit: limit)
             async let migu = AdditionalCatalogSearchAPI.searchMiguPlaylists(keyword: keyword, limit: limit)
-            async let qishui = QishuiAPI.shared.searchPlaylists(keyword: keyword, limit: limit)
             let neteaseItems = (try? await netease) ?? []
             let qqItems = (try? await qq) ?? []
             let kugouItems = (try? await kugou) ?? []
             let kuwoItems = (try? await kuwo) ?? []
             let miguItems = (try? await migu) ?? []
-            let qishuiItems = (try? await qishui) ?? []
-            let all = neteaseItems + qqItems + kugouItems + kuwoItems + miguItems + qishuiItems
+            let all = neteaseItems + qqItems + kugouItems + kuwoItems + miguItems
             var seen = Set<String>()
             return all.filter {
                 let key = "\($0.name.localizedLowercase)|\($0.creatorName.localizedLowercase)"
@@ -1851,7 +1834,7 @@ struct SearchView: View {
         case .migu:
             return try await AdditionalCatalogSearchAPI.searchMiguPlaylists(keyword: keyword, limit: limit)
         case .qishui:
-            return try await QishuiAPI.shared.searchPlaylists(keyword: keyword, limit: limit)
+            return []
         case .bilibili:
             return []
         }
@@ -2353,7 +2336,7 @@ struct AlbumDetailView: View {
                 result = await searchFallbackSongs(
                     queries: [albumSearchQuery, album.name],
                     search: { query in
-                        (try? await QishuiAPI.shared.searchSongs(keyword: query, limit: 100)) ?? []
+                        []
                     }
                 )
             case .bilibili:
@@ -2421,7 +2404,7 @@ struct AlbumDetailView: View {
         case .migu:
             candidates = (try? await AdditionalCatalogSearchAPI.searchMiguAlbums(keyword: name, limit: 30)) ?? []
         case .qishui:
-            candidates = (try? await QishuiAPI.shared.searchAlbums(keyword: name, limit: 30)) ?? []
+            candidates = []
         case .bilibili:
             candidates = []
         case .webdav: candidates = []

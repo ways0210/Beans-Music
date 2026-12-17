@@ -854,9 +854,9 @@ struct LocalSearchAddSheet: View {
                 case .kugou:
                     songs = try await KugouMusicAPI.shared.searchSongs(keyword: trimmed)
                 case .qishui:
-                    songs = try await QishuiAPI.shared.searchSongs(keyword: trimmed)
+                    songs = []
                 case .bilibili:
-                    songs = try await BilibiliAPI.shared.searchSongs(keyword: trimmed)
+                    songs = []
                 }
                 guard !Task.isCancelled else { return }
                 results = songs

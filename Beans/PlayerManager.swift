@@ -934,8 +934,7 @@ final class PlayerManager: NSObject, ObservableObject {
                         strict: strictUnlock
                     )
                 } else if song.source == .qishui {
-                    urlString = (try? await QishuiAPI.shared.playbackURL(for: song))?.absoluteString
-                    if urlString == nil, enableUnblock {
+                    if enableUnblock {
                         resolvedThirdParty = await resolveThirdParty(
                             song: song,
                             quality: thirdPartyQuality,
@@ -1762,7 +1761,7 @@ final class PlayerManager: NSObject, ObservableObject {
         case .migu:
             candidates = (try? await AdditionalCatalogSearchAPI.searchMigu(keyword: keyword, limit: 12)) ?? []
         case .qishui:
-            candidates = (try? await QishuiAPI.shared.searchSongs(keyword: keyword, limit: 12)) ?? []
+            candidates = []
         case .bilibili:
             candidates = []
         case .webdav: candidates = []

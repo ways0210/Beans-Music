@@ -356,23 +356,9 @@ struct CommentsSheet: View {
                 }
                 qqTotal = result.total
             } else if song.source == .qishui {
-                let result = try await QishuiAPI.shared.comments(for: song, limit: limit)
-                if reset {
-                    page = result
-                } else if var current = page {
-                    current.comments.append(contentsOf: result.comments)
-                    page = current
-                }
+                page = nil
             } else if song.source == .bilibili {
-                let result = try await BilibiliAPI.shared.comments(for: song, limit: limit, offset: offset)
-                lastBilibiliPageCount = result.comments.count
-                if reset {
-                    page = result
-                } else if var current = page {
-                    let existing = Set(current.comments.map(\.id))
-                    current.comments.append(contentsOf: result.comments.filter { !existing.contains($0.id) })
-                    page = current
-                }
+                page = nil
             } else if song.source == .webdav {
                 page = nil
             } else {

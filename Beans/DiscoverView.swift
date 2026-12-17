@@ -1747,9 +1747,9 @@ struct DiscoverView: View {
                 case .kugou:
                     results = []
                 case .qishui:
-                    results = (try? await QishuiAPI.shared.searchPlaylists(keyword: keyword, limit: 30)) ?? []
+                    results = []
                 case .bilibili:
-                    results = (try? await BilibiliAPI.shared.searchPlaylists(keyword: keyword, limit: 30)) ?? []
+                    results = []
                 }
                 guard !Task.isCancelled else { return }
                 playlistSearchResults = results
@@ -2441,7 +2441,7 @@ struct DailySongsSheet: View {
             case .qishui:
                 refreshed = []
             case .bilibili:
-                refreshed = try await BilibiliAPI.shared.recommendedSongs(limit: 30)
+                refreshed = []
             }
             guard !refreshed.isEmpty else { throw BeansDailyRecommendError.empty }
             displayedSongs = refreshed
@@ -3230,9 +3230,9 @@ private struct HomeUnifiedSearchSheet: View {
         case .kugou:
             return (try? await KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: 30)) ?? []
         case .qishui:
-            return (try? await QishuiAPI.shared.searchSongs(keyword: keyword, limit: 30)) ?? []
+            return []
         case .bilibili:
-            return (try? await BilibiliAPI.shared.searchSongs(keyword: keyword, limit: 30)) ?? []
+            return []
         }
     }
 

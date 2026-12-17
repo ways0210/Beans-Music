@@ -245,15 +245,8 @@ final class DownloadManager: ObservableObject {
     }
 
     private func resolveURL(song: Song, quality: DownloadQuality) async -> ResolvedDownloadURL? {
-        if song.source == .bilibili,
-           let url = try? await BilibiliAPI.shared.playbackURL(for: song, quality: quality.beansQuality) {
-            return ResolvedDownloadURL(url: url, actualQuality: quality, sourceName: "哔哩哔哩")
-        }
-        // 汽水音乐使用独立的字符串曲目 ID，下载时先走汽水专用接口，
-        // 避免把它误送到网易云数字 ID 接口。
-        if song.source == .qishui,
-           let url = try? await QishuiAPI.shared.playbackURL(for: song) {
-            return ResolvedDownloadURL(url: url, actualQuality: quality, sourceName: "汽水音乐")
+        if song.source == .bilibili || song.source == .qishui {
+            return nil
         }
 
         // 下载优先复用已配置的第三方音源，避免播放能用第三方而下载仍走官方地址。
@@ -321,10 +314,6 @@ final class DownloadManager: ObservableObject {
             if !cookie.isEmpty {
                 request.setValue(cookie, forHTTPHeaderField: "Cookie")
             }
-        } else if let host = url.host?.lowercased(),
-                  host == "bilivideo.com" || host.hasSuffix(".bilivideo.com")
-                    || host == "bilivideo.cn" || host.hasSuffix(".bilivideo.cn") {
-            BilibiliAPI.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         }
         return request
     }

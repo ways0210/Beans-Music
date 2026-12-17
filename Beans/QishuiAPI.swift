@@ -610,15 +610,15 @@ final class QishuiAPI: ObservableObject {
         let artistValues = dictionaryArray(track["artists"])
         let artistText = artistValues.compactMap { firstString($0, keys: ["name", "simple_display_name"]) }.joined(separator: " / ")
         let albumName = firstString(album, keys: ["name"]) ?? firstString(track, keys: ["album_name", "albumName"]) ?? ""
-        let cover = QishuiResourceURL.first(in: sourceAlbum?["url_cover"])
-            ?? QishuiResourceURL.first(in: sourceAlbum?["cover_url"])
-            ?? QishuiResourceURL.first(in: album?["cover_url"])
-            ?? QishuiResourceURL.first(in: album?["coverURL"])
-            ?? QishuiResourceURL.first(in: album?["url_cover"])
-            ?? QishuiResourceURL.first(in: track["cover_url"])
-            ?? QishuiResourceURL.first(in: track["coverURL"])
-            ?? QishuiResourceURL.first(in: track["url_cover"])
-            ?? QishuiResourceURL.first(in: track["cover_uri"])
+        var cover = QishuiResourceURL.first(in: sourceAlbum?["url_cover"])
+        if cover == nil { cover = QishuiResourceURL.first(in: sourceAlbum?["cover_url"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: album?["cover_url"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: album?["coverURL"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: album?["url_cover"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: track["cover_url"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: track["coverURL"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: track["url_cover"]) }
+        if cover == nil { cover = QishuiResourceURL.first(in: track["cover_uri"]) }
         let rawDuration = number(track["duration"] ?? track["duration_ms"] ?? track["interval"])
         let duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration
         let stats = dictionary(track["stats"]) ?? [:]

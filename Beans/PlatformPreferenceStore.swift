@@ -47,7 +47,8 @@ final class PlatformPreferenceStore: ObservableObject {
     }
 
     func isEnabled(_ provider: SearchProvider) -> Bool {
-        selectedRaw.contains(provider.rawValue)
+        guard !SearchProvider.retiredCases.contains(provider) else { return false }
+        return selectedRaw.contains(provider.rawValue)
     }
 
     func isEnabled(_ provider: LibraryProvider) -> Bool {

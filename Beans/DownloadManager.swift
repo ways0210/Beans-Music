@@ -266,6 +266,36 @@ final class DownloadManager: ObservableObject {
         return .failure(lastError)
     }
 
+    /// 音源检测专用：只解析地址并探一下文件大小，不整首下载
+    func probe(song: Song, quality: ThirdPartyAudioQuality) async -> (bytes: Int64?, reason: String?) {
+        guard let resolved = await resolveURL(song: song, quality: quality) else {
+            return (nil, "当前音源解析不出地址")
+        }
+        var request = downloadRequest(for: resolved.url, song: song)
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        request.timeoutInterval = 20
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return (nil, "没有拿到响应")
+            }
+            guard (200...299).contains(http.statusCode) else {
+                return (nil, "HTTP \(http.statusCode)")
+            }
+            if let range = http.value(forHTTPHeaderField: "Content-Range"),
+               let totalPart = range.split(separator: "/").last,
+               let total = Int64(totalPart) {
+                return (total, nil)
+            }
+            if let length = http.value(forHTTPHeaderField: "Content-Length"), let value = Int64(length) {
+                return (value, nil)
+            }
+            return data.isEmpty ? (nil, "没有内容") : (Int64(data.count), nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
+    }
+
     private func resolveURL(song: Song, quality: DownloadQuality) async -> ResolvedDownloadURL? {
         if song.source == .bilibili || song.source == .qishui {
             return nil

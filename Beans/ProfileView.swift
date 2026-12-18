@@ -3792,6 +3792,54 @@ struct SettingsView: View {
 
                 Divider().overlay(Color.beansComment.opacity(0.15))
 
+                // 淡入淡出：切歌、播放、暂停时音量渐变，避免一下子很响
+                Toggle(isOn: Binding(
+                    get: { player.fadeEnabled },
+                    set: { player.setFadeEnabled($0) }
+                )) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "waveform.path")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.beansAmber)
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("淡入淡出")
+                                .font(BeansFont.appFont(15))
+                                .foregroundStyle(Color.beansLabel)
+                            Text("播放 / 暂停与切歌时音量渐变")
+                                .font(BeansFont.appFont(11))
+                                .foregroundStyle(Color.beansComment)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                .tint(Color.beansAmber)
+
+                if player.fadeEnabled {
+                    HStack(spacing: 8) {
+                        ForEach([300, 500, 1000, 2000], id: \.self) { ms in
+                            Button {
+                                player.setFadeDuration(ms)
+                                BeansHaptics.select()
+                            } label: {
+                                Text("\(ms) 毫秒")
+                                    .font(BeansFont.appFont(12, .medium))
+                                    .foregroundStyle(player.fadeDurationMs == ms ? Color.beansLabel : Color.beansComment)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(player.fadeDurationMs == ms ? Color.beansAmber.opacity(0.18) : Color.beansComment.opacity(0.10))
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                Divider().overlay(Color.beansComment.opacity(0.15))
+
                 Toggle(isOn: $nowPlayingEnabled) {
                     HStack(spacing: 12) {
                         Image(systemName: "lock.iphone")

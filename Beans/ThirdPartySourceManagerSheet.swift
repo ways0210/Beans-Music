@@ -18,6 +18,7 @@ struct ThirdPartySourceManagerSheet: View {
     @State private var testingSourceID: String?
     @State private var sourceCheckResults: [String: LXScriptSourceRunner.SourceCheckResult] = [:]
     /// 手动为音源补一个更新地址（那些当年是粘脚本 / 本地文件导入、没记来源的）
+    @State private var showProbeSheet = false
     @State private var updateURLSourceID: String?
     @State private var updateURLText = ""
 
@@ -67,6 +68,9 @@ struct ThirdPartySourceManagerSheet: View {
             )
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $showProbeSheet) {
+            SourceProbeSheet()
+        }
         .alert(beansLocalized("更新地址", "Update URL"), isPresented: Binding(
             get: { updateURLSourceID != nil },
             set: { if !$0 { updateURLSourceID = nil } }
@@ -107,6 +111,18 @@ struct ThirdPartySourceManagerSheet: View {
                         .foregroundStyle(Color.beansComment)
                 }
                 Spacer()
+                Button {
+                    showProbeSheet = true
+                } label: {
+                    Image(systemName: "waveform.badge.magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                        .frame(width: 34, height: 34)
+                        .background { BeansSurface(shape: Circle()) }
+                }
+                .buttonStyle(GlassPressButtonStyle(scale: 0.95))
+                .accessibilityLabel("检测音源")
+
                 Button {
                     editingDraft = ThirdPartySourceDraft()
                 } label: {

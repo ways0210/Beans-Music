@@ -1,0 +1,222 @@
+import Foundation
+import SwiftUI
+
+/// 音源检测：拿固定的测试歌曲，按平台 × 音质实际解析一遍地址，看哪个档位还能用。
+/// 只探地址和文件大小，不整首下载，所以一遍跑完通常几十秒。
+@MainActor
+final class SourceProbeCenter: ObservableObject {
+    static let shared = SourceProbeCenter()
+
+    struct QualityCell: Identifiable, Equatable {
+        let quality: ThirdPartyAudioQuality
+        var bytes: Int64?
+        var reason: String?
+        var id: String { quality.rawValue }
+        var isOK: Bool { bytes != nil }
+    }
+
+    struct PlatformResult: Identifiable, Equatable {
+        let source: SongSource
+        var songTitle: String = ""
+        var songArtists: String = ""
+        var cells: [QualityCell] = []
+        var errorText: String?
+        var id: String { source.rawValue }
+        var successCount: Int { cells.filter(\.isOK).count }
+    }
+
+    @Published private(set) var results: [PlatformResult] = []
+    @Published private(set) var isRunning = false
+    @Published private(set) var progressText = ""
+    @Published private(set) var finishedAt: Date?
+
+    /// 可检测的平台（B 站与汽水已经整块删掉）
+    nonisolated static let platforms: [SongSource] = [.netease, .qq, .kugou, .kuwo, .migu]
+
+    /// 测试用的固定关键词，平台各自搜索后取第一条
+    private nonisolated static let testKeyword = "晴天"
+
+    private init() {}
+
+    nonisolated static func qualityTitle(_ quality: ThirdPartyAudioQuality) -> String {
+        switch quality {
+        case .kb128: return "128K"
+        case .kb320: return "320K"
+        case .flac: return "FLAC"
+        case .flac24bit: return "FLAC 24bit"
+        case .hires: return "Hi-Res"
+        case .atmos: return "Atmos"
+        case .atmosPlus: return "Atmos Plus"
+        case .master: return "Master"
+        }
+    }
+
+    nonisolated static func qualityDetail(_ quality: ThirdPartyAudioQuality) -> String {
+        switch quality {
+        case .kb128: return "标准音质，兼容性最好"
+        case .kb320: return "高品质音频"
+        case .flac: return "无损音质"
+        case .flac24bit: return "24 Bit 无损音质"
+        case .hires: return "高解析度音频"
+        case .atmos: return "沉浸式空间音频"
+        case .atmosPlus: return "增强空间音频"
+        case .master: return "母带级音质"
+        }
+    }
+
+    nonisolated static func platformTitle(_ source: SongSource) -> String {
+        switch source {
+        case .netease: return "网易云音乐"
+        case .qq: return "QQ 音乐"
+        case .kugou: return "酷狗音乐"
+        case .kuwo: return "酷我音乐"
+        case .migu: return "咪咕音乐"
+        case .qishui: return "汽水音乐"
+        case .bilibili: return "B 站"
+        case .webdav: return "WebDAV"
+        }
+    }
+
+    func start(qualities: [ThirdPartyAudioQuality], platforms: [SongSource]) {
+        guard !isRunning else { return }
+        let orderedQualities = ThirdPartyAudioQuality.allCases.filter { qualities.contains($0) }
+        let orderedPlatforms = Self.platforms.filter { platforms.contains($0) }
+        guard !orderedQualities.isEmpty, !orderedPlatforms.isEmpty else { return }
+
+        results = orderedPlatforms.map { PlatformResult(source: $0) }
+        isRunning = true
+        finishedAt = nil
+        progressText = "准备中…"
+
+        Task { [weak self] in
+            guard let self else { return }
+            for (platformIndex, platform) in orderedPlatforms.enumerated() {
+                await self.probe(platform: platform, at: platformIndex, qualities: orderedQualities)
+                if !self.isRunning { return }
+            }
+            self.isRunning = false
+            self.progressText = ""
+            self.finishedAt = Date()
+            self.persist()
+        }
+    }
+
+    func cancel() {
+        isRunning = false
+        progressText = ""
+    }
+
+    private func probe(platform: SongSource, at index: Int, qualities: [ThirdPartyAudioQuality]) async {
+        progressText = "正在搜索测试歌曲：\(Self.platformTitle(platform))"
+        guard let song = await testSong(for: platform) else {
+            results[index].errorText = "没搜到测试歌曲（可能是网络或登录问题）"
+            return
+        }
+        results[index].songTitle = song.name
+        results[index].songArtists = song.artists
+
+        var cells: [QualityCell] = []
+        let platformQualities = ThirdPartyAudioQuality.supported(for: platform)
+        for quality in qualities {
+            if Task.isCancelled || !isRunning { return }
+            progressText = "\(Self.platformTitle(platform)) · \(Self.qualityTitle(quality)) 检测中…"
+            if !platformQualities.contains(quality) {
+                cells.append(QualityCell(quality: quality, bytes: nil, reason: "该平台本身没有这一档"))
+                results[index].cells = cells
+                continue
+            }
+            let outcome = await DownloadManager.shared.probe(song: song, quality: quality)
+            cells.append(QualityCell(quality: quality, bytes: outcome.bytes, reason: outcome.reason))
+            results[index].cells = cells
+        }
+    }
+
+    private func testSong(for source: SongSource) async -> Song? {
+        let keyword = Self.testKeyword
+        let songs: [Song]
+
+        switch source {
+        case .netease:
+            songs = (try? await NetEaseAPI.shared.search(keyword: keyword, limit: 10)) ?? []
+        case .qq:
+            songs = (try? await QQMusicAPI.shared.searchSongs(keyword: keyword, limit: 10)) ?? []
+        case .kugou:
+            songs = (try? await KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: 10)) ?? []
+        case .kuwo:
+            songs = (try? await AdditionalCatalogSearchAPI.searchKuwo(keyword: keyword, limit: 10)) ?? []
+        case .migu:
+            songs = (try? await AdditionalCatalogSearchAPI.searchMigu(keyword: keyword, limit: 10)) ?? []
+        default:
+            songs = []
+        }
+        return songs.first
+    }
+
+    // MARK: - 结果留存（关掉页面再进来还能看上次报告）
+
+    private nonisolated static let storageKey = "beans.sourceProbe.lastReport"
+
+    private func persist() {
+        struct Cell: Codable {
+            var quality: String
+            var bytes: Int64?
+            var reason: String?
+        }
+        struct Platform: Codable {
+            var source: String
+            var title: String
+            var artists: String
+            var cells: [Cell]
+            var errorText: String?
+        }
+        let payload = results.map { result in
+            Platform(
+                source: result.source.rawValue,
+                title: result.songTitle,
+                artists: result.songArtists,
+                cells: result.cells.map { Cell(quality: $0.quality.rawValue, bytes: $0.bytes, reason: $0.reason) },
+                errorText: result.errorText
+            )
+        }
+        if let data = try? JSONEncoder().encode(payload) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+        UserDefaults.standard.set(finishedAt, forKey: "beans.sourceProbe.finishedAt")
+    }
+
+    func loadLastReport() {
+        guard results.isEmpty else { return }
+        guard let data = UserDefaults.standard.data(forKey: Self.storageKey) else { return }
+        struct Cell: Codable {
+            var quality: String
+            var bytes: Int64?
+            var reason: String?
+        }
+        struct Platform: Codable {
+            var source: String
+            var title: String
+            var artists: String
+            var cells: [Cell]
+            var errorText: String?
+        }
+        guard let payload = try? JSONDecoder().decode([Platform].self, from: data) else { return }
+        results = payload.compactMap { item in
+            guard let source = SongSource(rawValue: item.source) else { return nil }
+            return PlatformResult(
+                source: source,
+                songTitle: item.title,
+                songArtists: item.artists,
+                cells: item.cells.compactMap { cell in
+                    guard let quality = ThirdPartyAudioQuality(sourceValue: cell.quality) else { return nil }
+                    return QualityCell(quality: quality, bytes: cell.bytes, reason: cell.reason)
+                },
+                errorText: item.errorText
+            )
+        }
+        finishedAt = UserDefaults.standard.object(forKey: "beans.sourceProbe.finishedAt") as? Date
+    }
+
+    nonisolated static func sizeText(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}

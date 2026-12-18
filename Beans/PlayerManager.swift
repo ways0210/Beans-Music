@@ -105,7 +105,29 @@ final class PlayerManager: NSObject, ObservableObject {
                 return
             }
             defaults.set(clamped, forKey: softwareVolumeKey)
+            cancelFade()
             player?.volume = Float(clamped)
+        }
+    }
+    /// 淡入淡出：切歌 / 播放 / 暂停时音量渐变，避免突然一声很响
+    @Published var fadeEnabled: Bool = false {
+        didSet {
+            defaults.set(fadeEnabled, forKey: fadeEnabledKey)
+            if !fadeEnabled {
+                cancelFade()
+                player?.volume = Float(softwareVolume)
+            }
+        }
+    }
+    /// 渐变时长（毫秒）：300 / 500 / 1000 / 2000
+    @Published var fadeDurationMs: Int = 1000 {
+        didSet {
+            let clamped = min(max(fadeDurationMs, 100), 4000)
+            if fadeDurationMs != clamped {
+                fadeDurationMs = clamped
+                return
+            }
+            defaults.set(clamped, forKey: fadeDurationKey)
         }
     }
     @Published var sleepTimerEndsAt: Date?
@@ -207,6 +229,8 @@ final class PlayerManager: NSObject, ObservableObject {
     private let nowPlayingEnabledKey = "beans.nowPlaying.enabled.v1"
     private let playModeKey = "beans.player.playMode"
     private let softwareVolumeKey = "beans.player.softwareVolume.v1"
+    private let fadeEnabledKey = "beans.player.fadeEnabled"
+    private let fadeDurationKey = "beans.player.fadeDurationMs"
     private let autoSkipOnFailureKey = "beans.playback.autoSkipOnFailure"
     static let autoCrossPlatformFallbackKey = "beans.playback.autoCrossPlatformFallback"
     static let playbackSourcePreferenceKey = PlaybackSourcePreference.storageKey
@@ -319,6 +343,8 @@ final class PlayerManager: NSObject, ObservableObject {
     override init() {
         super.init()
         softwareVolume = min(max(defaults.object(forKey: softwareVolumeKey) as? Double ?? 1.0, 0), 1)
+        fadeEnabled = defaults.bool(forKey: fadeEnabledKey)
+        fadeDurationMs = defaults.object(forKey: fadeDurationKey) as? Int ?? 1000
         // Ensure a stale auxiliary-audio category cannot carry a previous mix
         // preference into the first playback after relaunch.
         sessionConfigured = Self.applyAudioMixPreference(mixesWithOthers, activate: false)
@@ -460,7 +486,7 @@ final class PlayerManager: NSObject, ObservableObject {
         if player.timeControlStatus == .playing {
             clearAudioRecoveryIntent()
             isPlaying = false
-            player.pause()
+            fadeOutThenPause(player)
             stopListeningSegment()
             resetListeningProgress()
             stopAudioSessionWatchdog()
@@ -468,6 +494,7 @@ final class PlayerManager: NSObject, ObservableObject {
             clearAudioRecoveryIntent()
             player.playImmediately(atRate: Float(rate))
             isPlaying = true
+            startFadeIn()
             startListeningSegment()
             startAudioSessionWatchdogIfNeeded()
         }
@@ -730,10 +757,75 @@ final class PlayerManager: NSObject, ObservableObject {
         return String(format: "%d:%02d", sleepTimerRemaining / 60, sleepTimerRemaining % 60)
     }
 
+    // MARK: - 淡入淡出
+
+    private var fadeGeneration = 0
+    private var fadeTask: Task<Void, Never>?
+
+    private func cancelFade() {
+        fadeGeneration += 1
+        fadeTask?.cancel()
+        fadeTask = nil
+    }
+
+    /// 从 0 渐到当前音量（切歌、继续播放时用）
+    func startFadeIn() {
+        guard let player else { return }
+        guard fadeEnabled else {
+            player.volume = Float(softwareVolume)
+            return
+        }
+        cancelFade()
+        let generation = fadeGeneration
+        let target = Float(softwareVolume)
+        player.volume = 0
+        let steps = max(Int(Double(fadeDurationMs) / 50.0), 1)
+        fadeTask = Task { @MainActor [weak self] in
+            for step in 1...steps {
+                if Task.isCancelled { return }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard let self, self.fadeGeneration == generation, self.player === player else { return }
+                player.volume = target * Float(step) / Float(steps)
+            }
+        }
+    }
+
+    /// 先渐到 0 再暂停（暂停按钮、定时停止用）
+    func fadeOutThenPause(_ player: AVPlayer) {
+        guard fadeEnabled, player.timeControlStatus != .paused else {
+            cancelFade()
+            player.pause()
+            return
+        }
+        cancelFade()
+        let generation = fadeGeneration
+        let from = max(player.volume, 0.0001)
+        let steps = max(Int(Double(fadeDurationMs) / 50.0), 1)
+        fadeTask = Task { @MainActor [weak self] in
+            for step in 1...steps {
+                if Task.isCancelled { return }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard let self, self.fadeGeneration == generation else { return }
+                player.volume = from * Float(steps - step) / Float(steps)
+            }
+            guard let self, self.fadeGeneration == generation else { return }
+            player.pause()
+            player.volume = Float(self.softwareVolume)
+        }
+    }
+
+    func setFadeEnabled(_ enabled: Bool) {
+        fadeEnabled = enabled
+    }
+
+    func setFadeDuration(_ milliseconds: Int) {
+        fadeDurationMs = milliseconds
+    }
+
     private func pausePlayback() {
         clearAudioRecoveryIntent()
         isPlaying = false
-        player?.pause()
+        if let player { fadeOutThenPause(player) } else { player?.pause() }
         stopListeningSegment()
         stopAudioSessionWatchdog()
         updateNowPlaying()
@@ -799,6 +891,7 @@ final class PlayerManager: NSObject, ObservableObject {
         seek(to: 0)
         player?.playImmediately(atRate: Float(rate))
         isPlaying = true
+        startFadeIn()
         startListeningSegment()
         updateNowPlaying()
     }
@@ -1416,7 +1509,7 @@ final class PlayerManager: NSObject, ObservableObject {
         // QQ CDN 返回的首包较小，避免 AVPlayer 为了预缓冲过久而表现为
         // “点击后没反应”；真正不可播放时仍由 item 失败回调触发音质降级。
         player.automaticallyWaitsToMinimizeStalling = false
-        player.volume = Float(softwareVolume)
+        player.volume = fadeEnabled ? 0 : Float(softwareVolume)
         player.rate = Float(rate)
         self.player = player
         configureEqualizer(for: item)
@@ -1532,6 +1625,7 @@ final class PlayerManager: NSObject, ObservableObject {
         }
         player.playImmediately(atRate: Float(rate))
         isPlaying = true
+        startFadeIn()
         startListeningSegment()
         isBuffering = false
         loadFailed = false

@@ -238,13 +238,12 @@ struct ReferencePlaybackView: View {
                     .truncationMode(.tail)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onArtist)
+                PlayerInfoChips(textColor: primaryColor, accentColor: accentColor)
+                    .padding(.top, 8)
             }
             .frame(maxWidth: 420)
             .padding(.top, 22)
             .modifier(AppleMusicLayoutTransform(entry: layoutEntry(.title)))
-
-            PlayerInfoChips(textColor: primaryColor, accentColor: accentColor)
-                .padding(.top, 10)
 
             MiniLyricsPreview(lines: previewLyrics, primary: primaryColor, secondary: secondaryColor) {
                 BeansHaptics.tap()

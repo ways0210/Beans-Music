@@ -110,6 +110,7 @@ struct PlayerView: View {
     @AppStorage("beans.playerLayoutSelectedPart") private var layoutPartRaw = PlayerLayoutPart.progress.rawValue
     @State private var layoutData: [String: PlayerLayoutEntry] = PlayerLayoutStore.load()
     @State private var vinylLayoutData: [String: PlayerLayoutEntry] = VinylPlayerLayoutStore.load()
+    @State private var capsuleLayoutData: [String: PlayerLayoutEntry] = CapsulePlayerLayoutStore.load()
     @State private var iPadLandscapeLayoutData = IPadLandscapeLayoutStore.load()
     @State private var layoutPart: PlayerLayoutPart = .progress
     @ObservedObject private var appleLayout = AppleMusicLayoutStore.shared
@@ -281,7 +282,7 @@ struct PlayerView: View {
                 if showLyrics {
                     // 左滑进来的完整歌词页
                     VStack(spacing: 0) {
-                        headerBar
+                        headerBar(hideFavorite: true)
                         capsuleFullLyrics
                             .padding(.horizontal, 24)
                             .padding(.top, 4)
@@ -294,7 +295,7 @@ struct PlayerView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     VStack(spacing: 0) {
-                        headerBar
+                        headerBar(hideFavorite: true)
                         capsuleStage(coverSide: coverSide, lyricsHeight: 92)
                             .padding(.horizontal, 22)
                             .padding(.top, 6)
@@ -369,9 +370,9 @@ struct PlayerView: View {
                 playsCoverVideoAudio: true
             )
             .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
-            .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
+            .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $capsuleLayoutData))
 
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 Text(song?.name ?? "未在播放")
                     .font(BeansFont.appFont(21, .bold))
                     .foregroundStyle(palette.text)
@@ -382,13 +383,12 @@ struct PlayerView: View {
                     .foregroundStyle(palette.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
+                    .padding(.top, 2)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 8)
-            .modifier(Layoutable(part: .title, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
-
-            PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
-                .padding(.top, 2)
+            .modifier(Layoutable(part: .title, enabled: layoutMode, data: $capsuleLayoutData))
 
             capsuleLyricBlock(height: lyricsHeight)
         }
@@ -418,7 +418,7 @@ struct PlayerView: View {
             }
             .frame(height: height)
             .clipped()
-            .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
+            .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $capsuleLayoutData))
         }
     }
 
@@ -1120,7 +1120,7 @@ struct PlayerView: View {
                             .ignoresSafeArea()
 
                         VStack(spacing: 0) {
-                            headerBar
+                            headerBar()
                             content(geo: geo)
                         }
                         .foregroundStyle(palette.text)
@@ -1199,6 +1199,9 @@ struct PlayerView: View {
         }
         .onChange(of: vinylLayoutData) { newValue in
             VinylPlayerLayoutStore.save(newValue)
+        }
+        .onChange(of: capsuleLayoutData) { newValue in
+            CapsulePlayerLayoutStore.save(newValue)
         }
         .onChange(of: iPadLandscapeLayoutData) { newValue in
             IPadLandscapeLayoutStore.save(newValue)
@@ -1645,7 +1648,7 @@ struct PlayerView: View {
             iPadLandscapeVinylLyricsHeader
         case .classic, .capsule:
             // 经典样式沿用播放器页的顶部栏，保证横屏与普通播放器使用同一套点击区域。
-            headerBar
+            headerBar()
         }
     }
 
@@ -2130,7 +2133,7 @@ struct PlayerView: View {
     // MARK: - 顶栏（收起 / 状态 / 红心 / 队列）
 
     @ViewBuilder
-    private var headerBar: some View {
+    private func headerBar(hideFavorite: Bool = false) -> some View {
         HStack(spacing: 14) {
             Button {
                 BeansHaptics.tap()
@@ -2150,6 +2153,7 @@ struct PlayerView: View {
 
             Spacer(minLength: 0)
             HStack(spacing: 10) {
+                if !hideFavorite {
                 Button {
                     BeansHaptics.tap()
                     if let song {
@@ -2165,6 +2169,7 @@ struct PlayerView: View {
                 }
                 .buttonStyle(GlassPressButtonStyle())
                 .modifier(Layoutable(part: .topFavorite, enabled: false, data: $layoutData))
+                }
 
                 Menu {
                     Button("定时关闭") { showSleepTimer = true }
@@ -2970,12 +2975,11 @@ struct PlayerView: View {
                     .shadow(color: albumGlow(albumArtistColor), radius: albumTextGlow ? 7 : 0, y: 1)
                     .contentShape(Rectangle())
                     .onTapGesture { openArtistHome() }
+                PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
+                    .padding(.top, 4)
             }
             .padding(.horizontal, 36)
             .modifier(Layoutable(part: .title, enabled: layoutMode, data: $layoutData))
-
-            PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
-                .padding(.top, 2)
 
             // 封面下歌词阅览（固定高度预留，歌词加载后布局不跳动）
             lyricPreviewBox
@@ -4329,7 +4333,7 @@ struct PlayerView: View {
                                     .frame(width: canvasSize.width, height: canvasSize.height)
                             } else {
                                 VStack(spacing: 0) {
-                                    headerBar
+                                    headerBar()
                                     content(geo: previewGeometry)
                                 }
                                 .foregroundStyle(palette.text)
@@ -4700,7 +4704,12 @@ struct PlayerView: View {
                     layoutPart = part
                     layoutPartRaw = part.rawValue
                 } selected: { layoutPart == $0 }
-            case .classic, .capsule:
+            case .capsule:
+                layoutPartChips(PlayerLayoutPart.capsuleEditableCases.map { ($0.rawValue, $0) }) { part in
+                    layoutPart = part
+                    layoutPartRaw = part.rawValue
+                } selected: { layoutPart == $0 }
+            case .classic:
                 layoutPartChips(PlayerLayoutPart.classicEditableCases.map { ($0.rawValue, $0) }) { part in
                     layoutPart = part
                     layoutPartRaw = part.rawValue
@@ -4785,7 +4794,10 @@ struct PlayerView: View {
                 case .vinyl, .record:
                     return vinylLayoutData[layoutPart.rawValue]
                         ?? VinylPlayerLayoutStore.defaultEntry(for: layoutPart)
-                case .classic, .capsule:
+                case .capsule:
+                    return capsuleLayoutData[layoutPart.rawValue]
+                        ?? CapsulePlayerLayoutStore.defaultEntry(for: layoutPart)
+                case .classic:
                     return layoutData[layoutPart.rawValue]
                         ?? PlayerLayoutStore.defaultEntry(for: layoutPart)
                 }
@@ -4802,7 +4814,9 @@ struct PlayerView: View {
                     appleLayout.set(value, for: appleLayoutPart)
                 case .vinyl, .record:
                     vinylLayoutData[layoutPart.rawValue] = value
-                case .classic, .capsule:
+                case .capsule:
+                    capsuleLayoutData[layoutPart.rawValue] = value
+                case .classic:
                     layoutData[layoutPart.rawValue] = value
                 }
             }
@@ -4846,7 +4860,9 @@ struct PlayerView: View {
             appleLayout.reset(appleLayoutPart)
         case .vinyl, .record:
             vinylLayoutData.removeValue(forKey: layoutPart.rawValue)
-        case .classic, .capsule:
+        case .capsule:
+            capsuleLayoutData.removeValue(forKey: layoutPart.rawValue)
+        case .classic:
             resetCurrentLayoutPart()
         }
     }
@@ -4861,7 +4877,9 @@ struct PlayerView: View {
             appleLayout.resetAll()
         case .vinyl, .record:
             vinylLayoutData = [:]
-        case .classic, .capsule:
+        case .capsule:
+            capsuleLayoutData = [:]
+        case .classic:
             layoutData = [:]
         }
     }
@@ -6802,6 +6820,7 @@ struct PlayerSettingsSheet: View {
                     .buttonStyle(.plain)
                     layoutCard
                     controlsColorCard
+                    lyricEffectCard
                     coverCard
                 }
                 .padding(.horizontal, 16)
@@ -7141,9 +7160,9 @@ struct PlayerSettingsSheet: View {
             Divider().opacity(0.5)
             settingToggle("保持自定义配色", isOn: Binding(get: { gradMode == 1 }, set: { gradMode = $0 ? 1 : 0 }),
                           caption: "关闭时自动跟随歌曲封面取色调整")
-            ColorPicker("当前行颜色", selection: currentColor, supportsOpacity: false)
+            ColorPicker("歌词颜色（正在唱那句）", selection: currentColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))
-            ColorPicker("未播放行颜色", selection: dimColor, supportsOpacity: false)
+            ColorPicker("歌词颜色（其他行）", selection: dimColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))
             ColorPicker("歌词发光颜色", selection: glowColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))

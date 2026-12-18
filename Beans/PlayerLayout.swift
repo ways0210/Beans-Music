@@ -36,6 +36,11 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
         ]
     }
 
+    /// 简洁胶囊只有封面 / 歌名 / 歌词三块需要挪，其它都是自适应排版
+    static var capsuleEditableCases: [PlayerLayoutPart] {
+        [.cover, .title, .previewLyric]
+    }
+
     static var vinylEditableCases: [PlayerLayoutPart] {
         [
             .vinylCover, .vinylTitle, .vinylLyricsHeader, .vinylLyricsText,
@@ -241,6 +246,42 @@ enum PlayerLayoutStore {
         case .lyric:
             return PlayerLayoutEntry(x: 0, y: 0, scale: 1)
         }
+    }
+}
+
+/// 简洁胶囊使用独立存储，避免它和经典播放器的偏移互相串。
+enum CapsulePlayerLayoutStore {
+    private static let dataKey = "beans.capsulePlayer.layoutData"
+    private static var pendingSave: DispatchWorkItem?
+
+    static func load() -> [String: PlayerLayoutEntry] {
+        guard let raw = UserDefaults.standard.string(forKey: dataKey),
+              let data = raw.data(using: .utf8),
+              let dict = try? JSONDecoder().decode([String: PlayerLayoutEntry].self, from: data) else {
+            return [:]
+        }
+        return dict
+    }
+
+    static func save(_ dict: [String: PlayerLayoutEntry]) {
+        pendingSave?.cancel()
+        let snapshot = dict
+        let work = DispatchWorkItem {
+            guard let data = try? JSONEncoder().encode(snapshot),
+                  let raw = String(data: data, encoding: .utf8) else { return }
+            UserDefaults.standard.set(raw, forKey: dataKey)
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    static func reset() {
+        pendingSave?.cancel()
+        UserDefaults.standard.removeObject(forKey: dataKey)
+    }
+
+    static func defaultEntry(for part: PlayerLayoutPart) -> PlayerLayoutEntry {
+        PlayerLayoutEntry()
     }
 }
 

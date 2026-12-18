@@ -243,6 +243,9 @@ struct ReferencePlaybackView: View {
             .padding(.top, 22)
             .modifier(AppleMusicLayoutTransform(entry: layoutEntry(.title)))
 
+            PlayerInfoChips(textColor: primaryColor, accentColor: accentColor)
+                .padding(.top, 10)
+
             MiniLyricsPreview(lines: previewLyrics, primary: primaryColor, secondary: secondaryColor) {
                 BeansHaptics.tap()
                 showLyrics = true

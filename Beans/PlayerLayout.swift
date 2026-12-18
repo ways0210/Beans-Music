@@ -30,7 +30,7 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
 
     static var classicEditableCases: [PlayerLayoutPart] {
         [
-            .topBack, .topTitle, .topFavorite, .cover, .title, .previewLyric,
+            .topBack, .topFavorite, .cover, .title, .previewLyric,
             .progress, .controls, .loop, .previous, .playPause, .next, .queue,
             .lyric, .grabber,
         ]

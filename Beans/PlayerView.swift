@@ -92,6 +92,9 @@ struct PlayerView: View {
     @AppStorage("beans.playerMainIconColorHex") private var playerMainIconColorHex = ""
     @AppStorage("beans.playerSecondaryIconColorHex") private var playerSecondaryIconColorHex = ""
     @AppStorage("beans.playerPrimaryButtonColorHex") private var playerPrimaryButtonColorHex = ""
+    /// 所有按钮统一颜色：开关 + 颜色
+    @AppStorage("beans.playerUnifiedColorEnabled") private var unifiedControlColorEnabled = false
+    @AppStorage("beans.playerUnifiedColorHex") private var unifiedControlColorHex = ""
     /// 播放器顶部与底部控制按钮的统一样式
     @AppStorage("beans.playerButtonStyle") private var playerButtonStyleRaw = BeansPlayerButtonStyle.glass.rawValue
     @AppStorage("beans.appleMusic.primaryHex") private var appleMusicPrimaryHex = ""
@@ -275,17 +278,33 @@ struct PlayerView: View {
                 background
                     .ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    headerBar
-                    capsuleStage(coverSide: coverSide, lyricsHeight: 92)
-                        .padding(.horizontal, 22)
-                        .padding(.top, 6)
-                    Spacer(minLength: 0)
+                if showLyrics {
+                    // 左滑进来的完整歌词页
+                    VStack(spacing: 0) {
+                        headerBar
+                        capsuleFullLyrics
+                            .padding(.horizontal, 24)
+                            .padding(.top, 4)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.bottom, deckReserve)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .foregroundStyle(palette.text)
+                    .zIndex(10)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    VStack(spacing: 0) {
+                        headerBar
+                        capsuleStage(coverSide: coverSide, lyricsHeight: 92)
+                            .padding(.horizontal, 22)
+                            .padding(.top, 6)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.bottom, deckReserve)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .foregroundStyle(palette.text)
+                    .zIndex(10)
                 }
-                .padding(.bottom, deckReserve)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .foregroundStyle(palette.text)
-                .zIndex(10)
 
                 controlDeck(bottomInset: geo.safeAreaInsets.bottom)
                     .frame(maxWidth: .infinity)
@@ -293,8 +312,51 @@ struct PlayerView: View {
                     .zIndex(9)
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(commentSwipeGesture, including: .all)
+            .simultaneousGesture(capsuleSwipeGesture, including: layoutMode ? .subviews : .all)
+            .simultaneousGesture(commentSwipeGesture, including: layoutMode ? .subviews : .all)
         }
+    }
+
+    /// 胶囊风格的完整歌词页内容
+    @ViewBuilder
+    private var capsuleFullLyrics: some View {
+        if lyrics.isEmpty {
+            Text("暂无歌词")
+                .font(BeansFont.appFont(14))
+                .foregroundStyle(palette.secondary.opacity(0.7))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            LyricsSection(
+                lyrics: lyrics,
+                accent: lyricCurrentColor,
+                secondary: palette.secondary,
+                baseFontSize: 21,
+                lineSpacing: 26,
+                glowRadius: 10,
+                showTranslation: lyricTranslation,
+                lyricOffset: CGFloat(lyricOffset)
+            ) { line in
+                BeansHaptics.tap()
+                seekToLyric(line)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// 胶囊风格左右滑：左滑出完整歌词，右滑收回
+    private var capsuleSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 36)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else { return }
+                if dx < -56, !showLyrics {
+                    BeansHaptics.select()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                } else if dx > 56, showLyrics {
+                    BeansHaptics.tap()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = false }
+                }
+            }
     }
 
     private func capsuleStage(coverSide: CGFloat, lyricsHeight: CGFloat) -> some View {
@@ -325,7 +387,7 @@ struct PlayerView: View {
             .padding(.horizontal, 8)
             .modifier(Layoutable(part: .title, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
 
-            capsulePillRow
+            PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
                 .padding(.top, 2)
 
             capsuleLyricBlock(height: lyricsHeight)
@@ -356,111 +418,8 @@ struct PlayerView: View {
             }
             .frame(height: height)
             .clipped()
+            .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
         }
-    }
-
-    private var capsuleQualityChoices: [ThirdPartyAudioQuality] {
-        ThirdPartyAudioQuality.supported(for: song?.source ?? .netease)
-    }
-
-    private var capsulePreferredQuality: ThirdPartyAudioQuality {
-        NetworkAudioQuality.thirdPartyPreferred
-    }
-
-    private var capsulePillRow: some View {
-        HStack(spacing: 8) {
-            Button {
-                BeansHaptics.tap()
-                showSourcePicker = true
-            } label: {
-                HStack(spacing: 5) {
-                    if player.isResolvingSource {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(palette.text.opacity(0.7))
-                    } else {
-                        Circle()
-                            .fill(controlAccent)
-                            .frame(width: 5, height: 5)
-                    }
-                    Text(compactSourceTitle(player.activeSourceName ?? "官方音源"))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 7, weight: .semibold))
-                        .opacity(0.5)
-                }
-                .font(BeansFont.appFont(11, .medium))
-                .foregroundStyle(palette.text.opacity(0.86))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(.plain)
-
-            Menu {
-                ForEach(capsuleQualityChoices, id: \.self) { quality in
-                    Button {
-                        BeansHaptics.select()
-                        NetworkAudioQuality.setThirdPartyPreferred(quality)
-                        player.applyPreferredQualityChange()
-                    } label: {
-                        if quality == capsulePreferredQuality {
-                            Label(quality.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(quality.displayName)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(player.currentQualityLabel)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 7, weight: .semibold))
-                        .opacity(0.5)
-                }
-                .font(BeansFont.appFont(11, .semibold))
-                .foregroundStyle(controlAccent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(controlAccent.opacity(0.16), in: Capsule())
-            }
-
-            Button {
-                BeansHaptics.select()
-                cyclePlaybackRate()
-            } label: {
-                HStack(spacing: 4) {
-                    Text(capsuleRateLabel)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 7, weight: .semibold))
-                        .opacity(0.5)
-                }
-                .font(BeansFont.appFont(11, .semibold))
-                .foregroundStyle(palette.text.opacity(0.86))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var capsuleRateLabel: String {
-        let rate = player.rate
-        if abs(rate - rate.rounded()) < 0.001 {
-            return String(format: "%.0fx", rate)
-        }
-        var text = String(format: "%.2f", rate)
-        while text.hasSuffix("0") { text.removeLast() }
-        return text + "x"
-    }
-
-    private func cyclePlaybackRate() {
-        let options: [Double] = [1.0, 1.25, 1.5, 2.0, 0.75]
-        let current = player.rate
-        let next = options.first { $0 > current + 0.001 } ?? options[0]
-        player.setRate(next)
     }
 
     private var capsuleActionRow: some View {
@@ -513,14 +472,36 @@ struct PlayerView: View {
         .accessibilityLabel(title)
     }
 
+    /// 用户指定的「统一按钮颜色」；没开或没选色时为 nil
+    private var unifiedControlColor: Color? {
+        guard unifiedControlColorEnabled,
+              unifiedControlColorHex.hasPrefix("#"),
+              let color = Color(hex: unifiedControlColorHex) else { return nil }
+        return color
+    }
+
     private var controlAccent: Color {
+        if let unified = unifiedControlColor { return unified }
         if playerPrimaryButtonColorHex.hasPrefix("#"), let color = Color(hex: playerPrimaryButtonColorHex) {
             return color
         }
         return controlsUseCoverColor ? palette.accent : Color.beansAmber
     }
 
+    private var unifiedControlColorBinding: Binding<Color> {
+        Binding(
+            get: {
+                if unifiedControlColorHex.hasPrefix("#"), let c = Color(hex: unifiedControlColorHex) { return c }
+                return Color.beansAmber
+            },
+            set: { newValue in
+                unifiedControlColorHex = "#" + UIColor(newValue).hexString
+            }
+        )
+    }
+
     private var controlAccentSoft: Color {
+        if let unified = unifiedControlColor { return unified.opacity(0.28) }
         return controlsUseCoverColor ? palette.accentSoft : Color.beansAmber.opacity(0.28)
     }
 
@@ -806,6 +787,7 @@ struct PlayerView: View {
     }
 
     private var playerButtonText: Color {
+        if let unified = unifiedControlColor { return unified }
         if playerButtonStyle == .appleMusic { return .white }
         if playerMainIconColorHex.hasPrefix("#"), let color = Color(hex: playerMainIconColorHex) {
             return color
@@ -814,6 +796,7 @@ struct PlayerView: View {
     }
 
     private var playerButtonSecondaryText: Color {
+        if let unified = unifiedControlColor { return unified.opacity(0.85) }
         if playerButtonStyle == .appleMusic { return .white.opacity(0.88) }
         if playerSecondaryIconColorHex.hasPrefix("#"), let color = Color(hex: playerSecondaryIconColorHex) {
             return color
@@ -842,6 +825,7 @@ struct PlayerView: View {
     }
 
     private var progressAccent: Color {
+        if let unified = unifiedControlColor { return unified }
         if progressAccentHex.hasPrefix("#"), let color = Color(hex: progressAccentHex) {
             return color
         }
@@ -2165,22 +2149,6 @@ struct PlayerView: View {
             .modifier(Layoutable(part: .topBack, enabled: layoutMode, data: $layoutData))
 
             Spacer(minLength: 0)
-
-            VStack(spacing: 2) {
-                Text(LocalizedStringKey(player.isBuffering ? "加载中…" : (player.isPlaying ? "正在播放" : "已暂停")))
-                    .font(BeansFont.appFont(12, .semibold))
-                    .foregroundStyle(palette.secondary)
-                    .lineLimit(1)
-                Text(song?.album ?? "Beans Music")
-                    .font(BeansFont.appFont(10))
-                    .foregroundStyle(palette.secondary.opacity(0.85))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .frame(minWidth: 118, maxWidth: 190)
-            .modifier(Layoutable(part: .topTitle, enabled: layoutMode, data: $layoutData))
-
-            Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Button {
                     BeansHaptics.tap()
@@ -3006,6 +2974,8 @@ struct PlayerView: View {
             .padding(.horizontal, 36)
             .modifier(Layoutable(part: .title, enabled: layoutMode, data: $layoutData))
 
+            PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
+                .padding(.top, 2)
 
             // 封面下歌词阅览（固定高度预留，歌词加载后布局不跳动）
             lyricPreviewBox
@@ -3541,11 +3511,6 @@ struct PlayerView: View {
                         appliesTransform: !appliesPortraitLayout
                     ))
             } else {
-                if !layoutMode, layoutRenderingStyle == .classic {
-                    playerSourceBadge
-                        .padding(.bottom, 6)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
                 progressBlock(
                     styleOverride: playerButtonStyle == .appleMusic ? 0 : nil,
                     accentOverride: playerButtonStyle == .appleMusic ? .white.opacity(0.92) : nil
@@ -5212,6 +5177,12 @@ struct PlayerView: View {
             Divider().opacity(0.45)
             layoutDebugToggle("控件跟随封面取色", isOn: $controlsUseCoverColor,
                               caption: "关闭后使用全局主题色")
+            layoutDebugToggle("按钮统一颜色", isOn: $unifiedControlColorEnabled,
+                              caption: "打开后所有按钮、进度条都用下面这个颜色，不再跟着封面五颜六色")
+            if unifiedControlColorEnabled {
+                ColorPicker("统一按钮颜色", selection: unifiedControlColorBinding, supportsOpacity: false)
+                    .font(BeansFont.appFont(13))
+            }
             Divider().opacity(0.35)
             ColorPicker("主图标颜色", selection: playerMainIconColorBinding, supportsOpacity: false)
                 .font(BeansFont.appFont(13))
@@ -6512,6 +6483,8 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.playerMainIconColorHex") private var playerMainIconColorHex = ""
     @AppStorage("beans.playerSecondaryIconColorHex") private var playerSecondaryIconColorHex = ""
     @AppStorage("beans.playerPrimaryButtonColorHex") private var playerPrimaryButtonColorHex = ""
+    @AppStorage("beans.playerUnifiedColorEnabled") private var unifiedControlColorEnabled = false
+    @AppStorage("beans.playerUnifiedColorHex") private var unifiedControlColorHex = ""
     @AppStorage("beans.progressBarStyle") private var progressBarStyle = 0
     @AppStorage("beans.progressAccentHex") private var progressAccentHex = ""
     @AppStorage("beans.playback.autoSkipOnFailure") private var autoSkipOnFailure = true
@@ -6828,6 +6801,7 @@ struct PlayerSettingsSheet: View {
                     }
                     .buttonStyle(.plain)
                     layoutCard
+                    controlsColorCard
                     coverCard
                 }
                 .padding(.horizontal, 16)
@@ -6869,6 +6843,45 @@ struct PlayerSettingsSheet: View {
                 lyricBackgroundImagePath = path
             }
         }
+    }
+
+    /// 按钮颜色：统一颜色开关 + 取色，解决按钮五颜六色太晃眼
+    private var controlsColorCard: some View {
+        settingCard("按钮颜色") {
+            settingToggle("按钮统一颜色", isOn: $unifiedControlColorEnabled,
+                          caption: "打开后所有按钮和进度条都用同一个颜色，不再跟着封面变来变去")
+            if unifiedControlColorEnabled {
+                ColorPicker("统一按钮颜色", selection: unifiedColorBinding, supportsOpacity: false)
+                    .font(BeansFont.appFont(14))
+                Button {
+                    unifiedControlColorHex = ""
+                    BeansHaptics.tap()
+                } label: {
+                    Text("恢复默认颜色")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background { BeansSurface(shape: Capsule()) }
+                }
+                .buttonStyle(.plain)
+            } else {
+                settingToggle("控件跟随封面取色", isOn: $controlsUseCoverColor,
+                              caption: "关闭后按钮使用主题色，不再跟着封面变色")
+            }
+        }
+    }
+
+    private var unifiedColorBinding: Binding<Color> {
+        Binding(
+            get: {
+                if unifiedControlColorHex.hasPrefix("#"), let c = Color(hex: unifiedControlColorHex) { return c }
+                return Color.beansAmber
+            },
+            set: { newValue in
+                unifiedControlColorHex = "#" + UIColor(newValue).hexString
+            }
+        )
     }
 
     // MARK: - 设置卡片（液态玻璃圆角分组，紧凑排版）
@@ -7066,9 +7079,38 @@ struct PlayerSettingsSheet: View {
         }
     }
 
+    private var lyricOffsetText: String {
+        if abs(lyricOffset) < 0.05 { return "同步" }
+        return lyricOffset > 0 ? String(format: "提前 %.1f 秒", lyricOffset) : String(format: "延后 %.1f 秒", abs(lyricOffset))
+    }
+
+    private func lyricOffsetQuickButton(_ title: String, delta: Double?) -> some View {
+        Button {
+            if let delta { lyricOffset = min(2.5, max(-2.5, lyricOffset + delta)) } else { lyricOffset = 0 }
+            BeansHaptics.tap()
+        } label: {
+            Text(LocalizedStringKey(title))
+                .font(BeansFont.appFont(12, .semibold))
+                .foregroundStyle(Color.beansAmber)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background { BeansSurface(shape: Capsule()) }
+        }
+        .buttonStyle(.plain)
+    }
+
     /// 歌词效果卡片：模糊 / 发光 / 渐变预设 / 配色
     private var lyricEffectCard: some View {
         settingCard("歌词效果", isExpanded: $lyricEffectExpanded) {
+            settingSlider("歌词快慢", valueText: lyricOffsetText) {
+                Slider(value: $lyricOffset, in: -2.5...2.5, step: 0.1)
+                    .tint(Color.beansAmber)
+            }
+            HStack(spacing: 8) {
+                lyricOffsetQuickButton("-0.5 秒", delta: -0.5)
+                lyricOffsetQuickButton("归零", delta: nil)
+                lyricOffsetQuickButton("+0.5 秒", delta: 0.5)
+            }
+            Divider().opacity(0.5)
             settingSlider("模糊起始距离", valueText: "\(lyricBlurStart) 行") {
                 Slider(value: Binding(get: { Double(lyricBlurStart) }, set: { lyricBlurStart = Int($0) }), in: 0...4, step: 1)
                     .tint(Color.beansAmber)

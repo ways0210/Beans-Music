@@ -34,6 +34,7 @@ struct RecordPlayerView: View {
     @State private var showSoftwareVolume = false
     @State private var dismissDragOffset: CGFloat = 0
     @AppStorage("beans.audioQuality") private var playbackQualityRaw = BeansAudioQuality.hires.rawValue
+    @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
 
     init(
         song: Song?,
@@ -372,13 +373,8 @@ struct RecordPlayerView: View {
                 .lineLimit(1)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onArtist)
-            Text("来源：\(sourceName)")
-                .font(BeansFont.appFont(11))
-                .foregroundStyle(.white.opacity(0.5))
             HStack(spacing: 8) {
-                metadataButton(title: "音质：\(BeansAudioQuality(rawValue: playbackQualityRaw)?.displayName ?? BeansAudioQuality.hires.displayName)", icon: "waveform") {
-                    showQualityPicker = true
-                }
+                PlayerInfoChips(textColor: .white, accentColor: .white.opacity(0.95))
                 metadataButton(title: "评论", icon: "text.bubble", action: onComments)
             }
         }
@@ -539,9 +535,9 @@ struct RecordPlayerView: View {
             lyrics: lyrics,
             primary: .white,
             secondary: .white.opacity(0.58),
-            lyricOffset: 0
+            lyricOffset: CGFloat(lyricOffset)
         ) { line in
-            player.seekPrecisely(to: LyricTiming.seekTime(for: line, userOffset: 0))
+            player.seekPrecisely(to: LyricTiming.seekTime(for: line, userOffset: lyricOffset))
         }
         .padding(.horizontal, 8)
         .modifier(recordLayout(.vinylLyricsText))

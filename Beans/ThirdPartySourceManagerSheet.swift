@@ -27,6 +27,7 @@ struct ThirdPartySourceManagerSheet: View {
             ScrollView {
                 LazyVStack(spacing: 14) {
                     headerCard
+                    probeEntryCard
                     importCard
                     sourceListCard
                 }
@@ -40,6 +41,14 @@ struct ThirdPartySourceManagerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(beansLocalized("完成", "Done")) { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        showProbeSheet = true
+                    } label: {
+                        Image(systemName: "waveform.badge.magnifyingglass")
+                    }
+                    .accessibilityLabel("检测音源")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -94,6 +103,40 @@ struct ThirdPartySourceManagerSheet: View {
         } message: {
             Text(importErrorMessage)
         }
+    }
+
+    /// 一眼能看到的检测入口（之前藏在头部卡片的小图标里，太不显眼）
+    private var probeEntryCard: some View {
+        Button {
+            showProbeSheet = true
+            BeansHaptics.tap()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform.badge.magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("音源检测")
+                        .font(BeansFont.appFont(15, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("选音质和平台，查一下哪个还能用")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment.opacity(0.6))
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
     }
 
     private var headerCard: some View {

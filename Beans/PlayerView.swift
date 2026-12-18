@@ -1101,7 +1101,7 @@ struct PlayerView: View {
                 )
                 if !lyricBackgroundImagePath.isEmpty && (layoutRenderingShowLyrics || lyricBackgroundSyncCover) {
                     lyricPlayerBackgroundLayer
-                } else if theme.backgroundSyncAll, let image = theme.customBackgroundImage(for: colorScheme) {
+                } else if theme.backgroundSyncAll, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
                     WallpaperImage(image: image)
                     LinearGradient(
                         colors: colorScheme == .dark

@@ -17,6 +17,9 @@ struct ThirdPartySourceManagerSheet: View {
     @State private var editingDraft: ThirdPartySourceDraft?
     @State private var testingSourceID: String?
     @State private var sourceCheckResults: [String: LXScriptSourceRunner.SourceCheckResult] = [:]
+    /// 手动为音源补一个更新地址（那些当年是粘脚本 / 本地文件导入、没记来源的）
+    @State private var updateURLSourceID: String?
+    @State private var updateURLText = ""
 
     var body: some View {
         NavigationView {
@@ -63,6 +66,24 @@ struct ThirdPartySourceManagerSheet: View {
                 }
             )
             .ignoresSafeArea()
+        }
+        .alert(beansLocalized("更新地址", "Update URL"), isPresented: Binding(
+            get: { updateURLSourceID != nil },
+            set: { if !$0 { updateURLSourceID = nil } }
+        )) {
+            TextField("https://…", text: $updateURLText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button(beansLocalized("保存", "Save")) {
+                guard let id = updateURLSourceID else { return }
+                let trimmed = updateURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+                store.setSourceURL(id: id, url: trimmed.isEmpty ? nil : trimmed)
+                importStatus = beansLocalized("已保存更新地址", "Update URL saved")
+                updateURLSourceID = nil
+            }
+            Button(beansLocalized("取消", "Cancel"), role: .cancel) { updateURLSourceID = nil }
+        } message: {
+            Text(beansLocalized("填这个音源的原始下载地址，之后就能一键检查更新。", "Enter the source's original download URL so it can be updated later."))
         }
         .alert(beansLocalized("导入失败", "Import Failed"), isPresented: $showImportErrorAlert) {
             Button(beansLocalized("知道了", "OK"), role: .cancel) {}
@@ -284,6 +305,10 @@ struct ThirdPartySourceManagerSheet: View {
                             onUpdate: {
                                 Task { await updateCenter.check(source) }
                             },
+                            onSetUpdateURL: {
+                                updateURLText = source.sourceURL ?? ""
+                                updateURLSourceID = source.id
+                            },
                             canUpdate: updateCenter.canUpdate(source),
                             isUpdating: updateCenter.updatingIDs.contains(source.id),
                             updateStatus: updateCenter.message(for: source.id)
@@ -319,7 +344,7 @@ struct ThirdPartySourceManagerSheet: View {
         }
         do {
             let sources = try await ThirdPartySourceImportParser.fetch(url: url)
-            try await finishImport(sources)
+            try await finishImport(sources, originURL: url)
         } catch {
             await showImportError(message: error.localizedDescription)
         }
@@ -334,9 +359,13 @@ struct ThirdPartySourceManagerSheet: View {
         }
     }
 
-    private func finishImport(_ sources: [ThirdPartySource]) async throws {
+    private func finishImport(_ sources: [ThirdPartySource], originURL: URL? = nil) async throws {
         let normalized = sources.map { source -> ThirdPartySource in
             var updated = source
+            // 从远程地址导入的，顺手把地址记下来，后面才能检查更新
+            if updated.sourceURL == nil, let originURL {
+                updated.sourceURL = originURL.absoluteString
+            }
             // 同名或同地址的复制品视为同一条音源，直接原地覆盖，避免重复堆积。
             if let existing = store.sources.first(where: { existing in
                 existing.name == source.name
@@ -410,6 +439,7 @@ private struct SourceRow: View {
     let isChecking: Bool
     let checkResult: LXScriptSourceRunner.SourceCheckResult?
     let onUpdate: () -> Void
+    let onSetUpdateURL: () -> Void
     let canUpdate: Bool
     let isUpdating: Bool
     let updateStatus: String?
@@ -497,6 +527,16 @@ private struct SourceRow: View {
                     .buttonStyle(.plain)
                     .disabled(isUpdating)
                     .accessibilityLabel(beansLocalized("检查音源更新", "Check source update"))
+                }
+
+                if !canUpdate {
+                    Button(action: onSetUpdateURL) {
+                        Image(systemName: "link.badge.plus")
+                            .foregroundStyle(Color.beansAmber)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(beansLocalized("设置更新地址", "Set update URL"))
                 }
 
                 Button(action: onCheck) {

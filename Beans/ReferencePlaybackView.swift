@@ -166,7 +166,7 @@ struct ReferencePlaybackView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            if syncWallpaper, let image = theme.customBackgroundImage(for: colorScheme) {
+            if syncWallpaper, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
                 WallpaperImage(image: image)
                     .blur(radius: CGFloat(wallpaperBlur))
                     .scaleEffect(wallpaperBlur > 0 ? 1.08 : 1)

@@ -127,6 +127,21 @@ enum BeansWallpaperAppearance: String, CaseIterable, Identifiable {
 
 // MARK: - 配色主题（多套配色，可在「我的 → 外观」中切换；全局统一生效）
 
+/// 壁纸在播放界面的显示策略：全部界面 / 除播放界面外
+enum BeansWallpaperScope: String, CaseIterable, Identifiable {
+    case all
+    case exceptPlayer
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "全部界面"
+        case .exceptPlayer: return "除播放界面外"
+        }
+    }
+}
+
 enum BeansAccent: String, CaseIterable, Identifiable {
     case red = "经典红"
     case amber = "琥珀暖金"
@@ -387,6 +402,8 @@ final class ThemeStore: ObservableObject {
     @Published private(set) var backgroundHexDark: String = ""
     /// 自定义背景是否同步到搜索 / 音乐库 / 我的等全部页面
     @Published var backgroundSyncAll = true
+    /// 壁纸是否也铺在播放界面上（关掉时只有播放页保持纯色/封面毛玻璃）
+    @Published var wallpaperScope: BeansWallpaperScope = .exceptPlayer
     /// 当前使用的背景图片文件路径（兼容旧调用；按当前系统外观返回有效路径）
     var backgroundImagePath: String {
         backgroundImagePath(for: Self.currentColorScheme)
@@ -405,6 +422,7 @@ final class ThemeStore: ObservableObject {
     private let backgroundLightKey = "beans.background.custom.light"
     private let backgroundDarkKey = "beans.background.custom.dark"
     private let syncAllKey = "beans.background.syncAll"
+    private let wallpaperScopeKey = "beans.background.wallpaperScope"
     private let backgroundImageKey = "beans.background.image"
     private let backgroundImageLightKey = "beans.background.image.light"
     private let backgroundImageDarkKey = "beans.background.image.dark"
@@ -434,6 +452,7 @@ final class ThemeStore: ObservableObject {
             UserDefaults.standard.set(legacyBackground, forKey: backgroundDarkKey)
         }
         backgroundSyncAll = UserDefaults.standard.object(forKey: syncAllKey) as? Bool ?? true
+        wallpaperScope = BeansWallpaperScope(rawValue: UserDefaults.standard.string(forKey: wallpaperScopeKey) ?? "") ?? .exceptPlayer
         let legacyImage = UserDefaults.standard.string(forKey: backgroundImageKey) ?? ""
         let hasSplitImage = UserDefaults.standard.object(forKey: backgroundImageLightKey) != nil
             || UserDefaults.standard.object(forKey: backgroundImageDarkKey) != nil
@@ -585,6 +604,16 @@ final class ThemeStore: ObservableObject {
             UserDefaults.standard.set(hex, forKey: backgroundLightKey)
         }
         UserDefaults.standard.set(hex, forKey: backgroundKey)
+    }
+
+    func setWallpaperScope(_ scope: BeansWallpaperScope) {
+        wallpaperScope = scope
+        UserDefaults.standard.set(scope.rawValue, forKey: wallpaperScopeKey)
+    }
+
+    /// 播放界面是否显示壁纸
+    var wallpaperShowsInPlayer: Bool {
+        wallpaperScope == .all
     }
 
     func setBackgroundSyncAll(_ on: Bool) {

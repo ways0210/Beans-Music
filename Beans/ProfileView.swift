@@ -2427,6 +2427,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 AnyView(settingsSearchField)
                 AnyView(coreSettingsGroup)
+                AnyView(wallpaperSettingsGroup)
                 AnyView(playbackSettingsGroup)
                 AnyView(utilitySettingsGroup)
                 if !hasSettingsSearchResults {
@@ -2487,6 +2488,7 @@ struct SettingsView: View {
     }
 
     private var showAppearanceSettings: Bool { settingsMatches("主题 外观 背景 壁纸 字体 底栏 颜色 赞助") }
+    private var showWallpaperSettings: Bool { settingsMatches("壁纸 背景图片 静态图 jpg png 播放界面 显示范围") }
     private var showPlatformSettings: Bool { settingsMatches("平台 显示 网易云 QQ 酷狗") }
     private var showAudioSettings: Bool { settingsMatches("音源 音质 网络 Wi-Fi 蜂窝 导入") }
     private var showPlaybackSettings: Bool { settingsMatches("播放 触感 锁屏 灵动岛 收藏") }
@@ -2496,7 +2498,7 @@ struct SettingsView: View {
     private var showSupportSettings: Bool { false }
     private var showDownloadNamingSettings: Bool { settingsMatches("命名 歌名 歌手 排序 下载 文件") }
     private var hasSettingsSearchResults: Bool {
-        showAccountSettings || showAppearanceSettings || showPlatformSettings
+        showAccountSettings || showAppearanceSettings || showWallpaperSettings || showPlatformSettings
             || showAudioSettings || showPlaybackSettings || showEqualizerSettings
             || showBackupSettings || showDownloadNamingSettings
     }
@@ -2830,6 +2832,100 @@ struct SettingsView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    @ViewBuilder
+    private var wallpaperSettingsGroup: some View {
+        if showWallpaperSettings {
+            SettingsCatalogGroup {
+                wallpaperSection
+            }
+        }
+    }
+
+    /// 静态壁纸：用自己的 jpg / png 图片当背景，并决定要不要铺到播放界面
+    private var wallpaperSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "photo.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 28)
+                Text("静态壁纸")
+                    .font(BeansFont.appFont(15))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer()
+            }
+
+            HStack(spacing: 12) {
+                if let image = theme.customBackgroundImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 64, height: 64)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.beansComment.opacity(0.12))
+                        .frame(width: 64, height: 64)
+                        .overlay {
+                            Image(systemName: "photo")
+                                .foregroundStyle(Color.beansComment)
+                        }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        showWallpaperPicker = true
+                        BeansHaptics.tap()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(theme.customBackgroundImage == nil ? "选择图片" : "更换图片")
+                            Image(systemName: "photo.badge.plus")
+                        }
+                        .font(BeansFont.appFont(13, .medium))
+                        .foregroundStyle(Color.beansAmber)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background { BeansSurface(shape: Capsule()) }
+                    }
+                    .buttonStyle(.plain)
+
+                    if theme.customBackgroundImage != nil {
+                        Button {
+                            theme.clearBackgroundImage(for: wallpaperAppearanceTarget.colorScheme)
+                            BeansHaptics.select()
+                        } label: {
+                            Text("清除图片背景")
+                                .font(BeansFont.appFont(12))
+                                .foregroundStyle(.red)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text("支持 jpg / png，从相册选一张就行，会自动压缩成手机友好的尺寸。")
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
+
+            Picker("显示范围", selection: Binding(
+                get: { theme.wallpaperScope },
+                set: { theme.setWallpaperScope($0) }
+            )) {
+                ForEach(BeansWallpaperScope.allCases) { scope in
+                    Text(scope.title).tag(scope)
+                }
+            }
+            .pickerStyle(.segmented)
+            .tint(Color.beansAmber)
+
+            Text(theme.wallpaperScope == .all ? "当前：搜索、音乐库、我的、播放界面都铺这张图。" : "当前：除了播放界面，其它页面都铺这张图。")
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 6)
     }
 
     /// 外观设置（原「我的」页外观折叠内容）

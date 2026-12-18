@@ -239,6 +239,15 @@ final class UnblockSourceStore: ObservableObject {
         save()
     }
 
+    /// 手动设置/修改音源的更新地址（用于早期没有记录来源的音源）
+    func setSourceURL(id: String, url: String?) {
+        guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
+        var updated = sources
+        updated[index].sourceURL = url
+        sources = updated
+        save()
+    }
+
     func updateEnabled(id: String, enabled: Bool) {
         guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
         var updated = sources

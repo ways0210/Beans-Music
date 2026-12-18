@@ -73,14 +73,36 @@ enum DownloadNameOrder: String, CaseIterable, Identifiable {
     }
 
     func fileName(name: String, artists: String) -> String {
+        // 任一字段为空时不留悬空的分隔符，避免出现「- 歌名」或「歌名 - 」这种文件名
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanArtists = artists.trimmingCharacters(in: .whitespacesAndNewlines)
         let base: String
-        switch self {
-        case .songFirst: base = "\(name) - \(artists)"
-        case .artistFirst: base = "\(artists) - \(name)"
+        if cleanName.isEmpty && cleanArtists.isEmpty {
+            base = "未命名"
+        } else if cleanName.isEmpty {
+            base = cleanArtists
+        } else if cleanArtists.isEmpty {
+            base = cleanName
+        } else {
+            switch self {
+            case .songFirst: base = "\(cleanName) - \(cleanArtists)"
+            case .artistFirst: base = "\(cleanArtists) - \(cleanName)"
+            }
         }
-        return base
+        let cleaned = base
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "未命名" : cleaned
+    }
+
+    /// 下载文件统一落盘目录（音乐的下载管理页读的就是这里）
+    static var downloadDirectory: URL {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("BeansDownloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
     }
 }
 

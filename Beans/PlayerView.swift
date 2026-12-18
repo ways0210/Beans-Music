@@ -5121,7 +5121,7 @@ struct PlayerView: View {
                 ToastCenter.shared.show("下载完成：\(downloadResult.actualQuality.displayName)", duration: 2)
             }
             BeansLogger.shared.log(
-                "下载完成，弹出分享：\(song.name)（请求=\(downloadResult.requestedQuality.rawValue) 实际=\(downloadResult.actualQuality.rawValue)\(downloadResult.downgraded ? "，已自动降级" : "")）",
+                "下载完成：\(song.name)（请求=\(downloadResult.requestedQuality.rawValue) 实际=\(downloadResult.actualQuality.rawValue)\(downloadResult.downgraded ? "，已自动降级" : "")）",
                 level: .info
             )
         case .failure(let error):

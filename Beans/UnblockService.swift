@@ -40,7 +40,8 @@ enum UnblockService {
     }()
     private static let resolutionCacheLock = NSLock()
     private static var resolutionCache: [String: ResolutionCacheEntry] = [:]
-    private static let resolutionCacheTTL: TimeInterval = 35
+    // 播过一次的歌，十分钟内直接复用地址，避免每次都重新跑脚本（这是"卡一会"的主因）。
+    private static let resolutionCacheTTL: TimeInterval = 10 * 60
     private static let persistentResolutionCacheKey = "beans.thirdPartyPlaybackURLCache.v1"
     private static let persistentResolutionCacheTTL: TimeInterval = 30 * 60
     private static let persistentResolutionCacheLimit = 200
@@ -83,8 +84,9 @@ enum UnblockService {
         if passIndex == 1 {
             PlaybackDiag.shared.log("锁定音源没解析出来，自动回退全部音源重试")
         }
-        // 第一遍限制在 10 秒内；回退那一遍给足 25 秒，别把慢音源一律掐死。
-        let deadline = Date().addingTimeInterval(passIndex == 0 ? 10 : 25)
+        // 脚本音源冷启动本来就慢（十几秒很正常），别一刀切死；
+        // 单个平台最多等 25 秒，一整遍最多 45 秒，命中就立刻返回。
+        let deadline = Date().addingTimeInterval(45)
 
         for candidate in candidatePlatforms {
             if Date() > deadline {
@@ -124,7 +126,7 @@ enum UnblockService {
                 return cached
             }
 
-            let remaining = max(2.0, deadline.timeIntervalSinceNow)
+            let remaining = min(25.0, max(6.0, deadline.timeIntervalSinceNow))
             let startedAt = Date()
             let resolved = await withTimeout(seconds: remaining) {
                 await resolveSources(

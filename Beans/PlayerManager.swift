@@ -936,7 +936,7 @@ final class PlayerManager: NSObject, ObservableObject {
         if externalSourcesEnabled {
             isResolvingSource = true
             let watchGeneration = generation
-            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
                 guard let self, self.loadGeneration == watchGeneration, self.isResolvingSource else { return }
                 self.isResolvingSource = false
             }

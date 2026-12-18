@@ -167,6 +167,7 @@ struct PlayerView: View {
     @State private var coverDrag: CGSize = .zero
     @State private var coverSwitchPulse = false
     @State private var animatedSongKey = ""
+    @State private var showSourcePicker = false
 
     private var song: Song? { player.currentSong }
 
@@ -205,6 +206,38 @@ struct PlayerView: View {
             return CoverPalette.make(dominant: dominantColor, colorScheme: colorScheme)
         }
         return CoverPalette.fallback(colorScheme: colorScheme)
+    }
+
+    /// 封面与控制键之间的音源胶囊：显示当前音源，点一下可手动切换。
+    private var playerSourceBadge: some View {
+        Button {
+            showSourcePicker = true
+        } label: {
+            HStack(spacing: 6) {
+                if player.isResolvingSource {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(palette.text.opacity(0.75))
+                    Text("正在换音源…")
+                } else {
+                    Circle()
+                        .fill(controlAccent)
+                        .frame(width: 6, height: 6)
+                    Text(player.activeSourceName ?? "官方音源")
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .opacity(0.6)
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(palette.text.opacity(0.9))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.2), value: player.isResolvingSource)
     }
 
     private var controlAccent: Color {
@@ -860,6 +893,13 @@ struct PlayerView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if song != nil, !layoutMode, !showLyrics {
+                playerSourceBadge
+                    .padding(.bottom, 172)
+                    .transition(.opacity)
+            }
+        }
         .onAppear {
             playerViewportSize = rootGeometry.size
             syncPlaybackRenderingSuppression()
@@ -949,6 +989,14 @@ struct PlayerView: View {
             .environmentObject(theme)
             .environmentObject(player)
             .environmentObject(clock)
+        }
+        .sheet(isPresented: $showSourcePicker) {
+            PlayerSourcePickerSheet(lockedSourceID: player.lockedSourceID) { id, name in
+                player.selectAudioSource(id: id, name: name)
+                showSourcePicker = false
+            }
+            .environmentObject(theme)
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showQueue) {
             QueueView()

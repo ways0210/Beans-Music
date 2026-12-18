@@ -267,8 +267,12 @@ final class DownloadManager: ObservableObject {
     }
 
     /// 音源检测专用：只解析地址并探一下文件大小，不整首下载
-    func probe(song: Song, quality: ThirdPartyAudioQuality) async -> (bytes: Int64?, reason: String?) {
-        guard let resolved = await resolveURL(song: song, quality: quality) else {
+    func probe(
+        song: Song,
+        quality: ThirdPartyAudioQuality,
+        allowedSourceIDs: Set<String>? = nil
+    ) async -> (bytes: Int64?, reason: String?) {
+        guard let resolved = await resolveURL(song: song, quality: quality, allowedSourceIDs: allowedSourceIDs) else {
             return (nil, "当前音源解析不出地址")
         }
         var request = downloadRequest(for: resolved.url, song: song)
@@ -296,7 +300,11 @@ final class DownloadManager: ObservableObject {
         }
     }
 
-    private func resolveURL(song: Song, quality: DownloadQuality) async -> ResolvedDownloadURL? {
+    private func resolveURL(
+        song: Song,
+        quality: DownloadQuality,
+        allowedSourceIDs: Set<String>? = nil
+    ) async -> ResolvedDownloadURL? {
         if song.source == .bilibili || song.source == .qishui {
             return nil
         }
@@ -312,7 +320,8 @@ final class DownloadManager: ObservableObject {
             qqMid: song.qqMid,
             qqMediaMid: song.qqMediaMid,
             kugouID: thirdPartyKugouID,
-            quality: quality
+            quality: quality,
+            allowedSourceIDs: allowedSourceIDs
         ) {
             BeansLogger.shared.log(
                 "下载使用第三方音源：\(song.name) 来源=\(resolved.source) 请求音质=\(quality.rawValue) 实际音质=\(resolved.quality.rawValue)",

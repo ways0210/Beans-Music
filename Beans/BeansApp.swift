@@ -92,6 +92,8 @@ struct BeansApp: App {
                 player.resumePersistedPlaybackIfEnabled()
                 FontManager.reinstallIfNeeded()
                 await DeviceReporter.shared.reportLaunch()
+                // 试听缓存按用户设定的周期清（默认 7 天），只清临时文件。
+                TryListenCacheCleaner.runAutoCleanIfNeeded()
                 await SourceUpdateCenter.shared.automaticallyCheckIfNeeded()
             }
             .onChange(of: scenePhase) { _, phase in

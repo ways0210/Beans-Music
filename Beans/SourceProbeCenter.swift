@@ -77,13 +77,21 @@ final class SourceProbeCenter: ObservableObject {
         }
     }
 
-    func start(qualities: [ThirdPartyAudioQuality], platforms: [SongSource]) {
+    /// 本次检测只测这些音源；传 nil 或空集合表示测全部已启用音源。
+    private var activeSourceIDs: Set<String>?
+
+    func start(
+        qualities: [ThirdPartyAudioQuality],
+        platforms: [SongSource],
+        sourceIDs: Set<String>? = nil
+    ) {
         guard !isRunning else { return }
         let orderedQualities = ThirdPartyAudioQuality.allCases.filter { qualities.contains($0) }
         let orderedPlatforms = Self.platforms.filter { platforms.contains($0) }
         guard !orderedQualities.isEmpty, !orderedPlatforms.isEmpty else { return }
 
         results = orderedPlatforms.map { PlatformResult(source: $0) }
+        activeSourceIDs = (sourceIDs?.isEmpty == false) ? sourceIDs : nil
         isRunning = true
         finishedAt = nil
         progressText = "准备中…"
@@ -125,7 +133,11 @@ final class SourceProbeCenter: ObservableObject {
                 results[index].cells = cells
                 continue
             }
-            let outcome = await DownloadManager.shared.probe(song: song, quality: quality)
+            let outcome = await DownloadManager.shared.probe(
+                song: song,
+                quality: quality,
+                allowedSourceIDs: activeSourceIDs ?? []
+            )
             cells.append(QualityCell(quality: quality, bytes: outcome.bytes, reason: outcome.reason))
             results[index].cells = cells
         }

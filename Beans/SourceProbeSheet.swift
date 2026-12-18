@@ -5,9 +5,11 @@ import SwiftUI
 struct SourceProbeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var center = SourceProbeCenter.shared
+    @ObservedObject private var sourceStore = UnblockSourceStore.shared
 
     @State private var selectedQualities: Set<ThirdPartyAudioQuality> = [.kb320]
     @State private var selectedPlatforms: Set<SongSource> = Set(SourceProbeCenter.platforms)
+    @State private var selectedSources: Set<String> = []
     @State private var showReport = false
 
     private var allQualitiesSelected: Bool {
@@ -16,6 +18,14 @@ struct SourceProbeSheet: View {
 
     private var allPlatformsSelected: Bool {
         selectedPlatforms.count == SourceProbeCenter.platforms.count
+    }
+
+    private var enabledSources: [ThirdPartySource] {
+        sourceStore.sources.filter(\.enabled)
+    }
+
+    private var allSourcesSelected: Bool {
+        !enabledSources.isEmpty && enabledSources.allSatisfy { selectedSources.contains($0.id) }
     }
 
     var body: some View {
@@ -115,10 +125,46 @@ struct SourceProbeSheet: View {
                 }
             }
 
+            card(title: "检测音源") {
+                headerRow(
+                    subtitle: "不勾选=测全部已启用音源；只勾一个会快很多。",
+                    allSelected: allSourcesSelected
+                ) {
+                    if allSourcesSelected {
+                        selectedSources = []
+                    } else {
+                        selectedSources = Set(enabledSources.map(\.id))
+                    }
+                }
+
+                if enabledSources.isEmpty {
+                    Text("还没有启用任何自定义音源")
+                        .font(BeansFont.appFont(12))
+                        .foregroundStyle(Color.beansComment)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(enabledSources) { source in
+                        checkRow(
+                            title: source.name,
+                            subtitle: nil,
+                            isOn: selectedSources.contains(source.id)
+                        ) {
+                            if selectedSources.contains(source.id) {
+                                selectedSources.remove(source.id)
+                            } else {
+                                selectedSources.insert(source.id)
+                            }
+                            BeansHaptics.tap()
+                        }
+                    }
+                }
+            }
+
             Button {
                 center.start(
                     qualities: Array(selectedQualities),
-                    platforms: Array(selectedPlatforms)
+                    platforms: Array(selectedPlatforms),
+                    sourceIDs: selectedSources
                 )
                 showReport = true
             } label: {
@@ -277,7 +323,7 @@ struct SourceProbeSheet: View {
         }
     }
 
-    private func checkRow(title: String, subtitle: String, isOn: Bool, onTap: @escaping () -> Void) -> some View {
+    private func checkRow(title: String, subtitle: String? = nil, isOn: Bool, onTap: @escaping () -> Void) -> some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
@@ -287,9 +333,11 @@ struct SourceProbeSheet: View {
                     Text(title)
                         .font(BeansFont.appFont(14, .medium))
                         .foregroundStyle(Color.beansLabel)
-                    Text(subtitle)
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
                 }
                 Spacer(minLength: 0)
             }

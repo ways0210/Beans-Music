@@ -417,6 +417,77 @@ struct ProfileView: View {
         .padding(.top, 4)
     }
 
+    @State private var cacheSizeBytes: Int64 = 0
+    @State private var showCacheClearedHint = false
+    @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var cacheAutoCleanDays = 7
+
+    private var cacheCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "internaldrive.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("缓存清理")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(showCacheClearedHint ? "已清理试听缓存" : "试听缓存 \(TryListenCacheCleaner.sizeText(cacheSizeBytes))")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Button {
+                    BeansHaptics.tap()
+                    _ = TryListenCacheCleaner.clearAll()
+                    cacheSizeBytes = TryListenCacheCleaner.currentSize()
+                    withAnimation(.easeInOut(duration: 0.2)) { showCacheClearedHint = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                        withAnimation(.easeInOut(duration: 0.2)) { showCacheClearedHint = false }
+                    }
+                } label: {
+                    Text("清理")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Color.beansAmber.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider().opacity(0.35)
+
+            HStack(spacing: 10) {
+                Text("自动清理")
+                    .font(BeansFont.appFont(12))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer()
+                Picker("自动清理", selection: $cacheAutoCleanDays) {
+                    Text("不清理").tag(0)
+                    Text("1 天").tag(1)
+                    Text("3 天").tag(3)
+                    Text("7 天").tag(7)
+                    Text("每次打开").tag(-1)
+                }
+                .pickerStyle(.menu)
+                .tint(Color.beansAmber)
+            }
+            Text("只清试听留下的临时文件（封面、试听音频等），已下载的歌曲和所有设置都不会动。")
+                .font(BeansFont.appFont(10))
+                .foregroundStyle(Color.beansComment)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .task {
+            cacheSizeBytes = TryListenCacheCleaner.currentSize()
+        }
+    }
+
     private var downloadManagerCard: some View {
         Button {
             BeansHaptics.tap()
@@ -470,6 +541,7 @@ struct ProfileView: View {
                     }
                     customAvatarCard
                     downloadManagerCard
+                    cacheCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard

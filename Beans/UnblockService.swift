@@ -1,7 +1,7 @@
 import Foundation
 
 enum UnblockService {
-    struct Resolved {
+    struct Resolved: Sendable {
         let url: URL
         let source: String
         let quality: ThirdPartyAudioQuality
@@ -26,6 +26,9 @@ enum UnblockService {
         let quality: String
         let expiresAt: Date
     }
+
+    /// 用户在播放页手动锁定的音源 id；nil 表示自动挑选。
+    static var forcedSourceID: String?
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -57,7 +60,8 @@ enum UnblockService {
         quality: ThirdPartyAudioQuality = NetworkAudioQuality.thirdPartyPreferred,
         strict: Bool = false,
         excludedHosts: Set<String> = [],
-        allowPlatformFallback: Bool? = nil
+        allowPlatformFallback: Bool? = nil,
+        allowedSourceIDs: Set<String>? = nil
     ) async -> Resolved? {
         let hasSongIdentity = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !artists.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -65,11 +69,18 @@ enum UnblockService {
         let fallbackEnabled = allowPlatformFallback
             ?? (UserDefaults.standard.object(forKey: "beans.enableSourcePlatformFallback") as? Bool ?? true)
         let candidatePlatforms = sourceCandidates(for: songSource, includeFallbacks: fallbackEnabled)
+        // 整个解析最多花 12 秒：宁可先报"换音源失败"，也别让用户干等。
+        let deadline = Date().addingTimeInterval(12)
 
         for candidate in candidatePlatforms {
+            if Date() > deadline { break }
             let sources = UnblockSourceStore.shared.sources
                 .filter { source in
                     guard source.enabled else { return false }
+                    let allowList: Set<String>? = allowedSourceIDs ?? forcedSourceID.map { [$0] }
+                    if let allowList, !allowList.isEmpty, !allowList.contains(source.id) {
+                        return false
+                    }
                     // Preset sources generally require a provider-specific id, so only
                     // user scripts participate when this is a name-based fallback.
                     if candidate != songSource { return isScriptSource(source) }
@@ -94,24 +105,44 @@ enum UnblockService {
                 return cached
             }
 
-            let resolved = await resolveSources(
-                sources,
-                name: name,
-                artists: artists,
-                neteaseID: neteaseID,
-                songSource: candidate,
-                qqMid: qqMid,
-                qqMediaMid: qqMediaMid,
-                kugouID: kugouID,
-                quality: quality,
-                excludedHosts: excludedHosts
-            )
+            let remaining = max(2.0, deadline.timeIntervalSinceNow)
+            let resolved = await withTimeout(seconds: remaining) {
+                await resolveSources(
+                    sources,
+                    name: name,
+                    artists: artists,
+                    neteaseID: neteaseID,
+                    songSource: candidate,
+                    qqMid: qqMid,
+                    qqMediaMid: qqMediaMid,
+                    kugouID: kugouID,
+                    quality: quality,
+                    excludedHosts: excludedHosts
+                )
+            }
             if let resolved {
                 storeResolution(resolved, for: cacheKey)
                 return resolved
             }
         }
         return nil
+    }
+
+    /// 给一段异步工作套一个硬超时：脚本音源卡住时别把整条播放链路拖死。
+    private static func withTimeout<T: Sendable>(
+        seconds: Double,
+        operation: @escaping @Sendable () async -> T?
+    ) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     private static func sourceCandidates(for primary: SongSource, includeFallbacks: Bool) -> [SongSource] {

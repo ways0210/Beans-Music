@@ -323,6 +323,23 @@ final class PlayerManager: NSObject, ObservableObject {
         queue.indices.contains(currentIndex) ? queue[currentIndex] : nil
     }
 
+    /// 当前正在播放的第三方音源名称（官方音源为 nil）。
+    @Published private(set) var activeSourceName: String?
+    /// 正在为当前歌曲找音源（播放页据此显示"正在换音源"）。
+    @Published private(set) var isResolvingSource = false
+    /// 用户手动锁定的音源 id，nil 表示自动。
+    @Published private(set) var lockedSourceID: String?
+
+    /// 手动选定音源（传 nil 恢复自动）。
+    func selectAudioSource(id: String?, name: String?) {
+        lockedSourceID = id
+        UnblockService.forcedSourceID = id
+        activeSourceName = name
+        guard let song = currentSong else { return }
+        let resume = progress
+        loadCurrent(resumeAt: resume)
+    }
+
     /// 当前实际播放顺序中、当前歌曲之后尚未播放的项目。
     /// 随机模式使用内部随机顺序，而不是原始队列顺序。
     var upcomingQueue: [(index: Int, song: Song)] {
@@ -916,6 +933,16 @@ final class PlayerManager: NSObject, ObservableObject {
         attemptedQQOfficialBRsBySong.removeValue(forKey: song.identityKey)
         activeThirdPartyQuality = nil
         activeQQOfficialBR = nil
+        if externalSourcesEnabled {
+            isResolvingSource = true
+            let watchGeneration = generation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                guard let self, self.loadGeneration == watchGeneration, self.isResolvingSource else { return }
+                self.isResolvingSource = false
+            }
+        } else {
+            isResolvingSource = false
+        }
         playbackRecoveryInFlightSongKey = nil
         finalizedFailureSongKey = nil
         failureAutoSkipWorkItem?.cancel()
@@ -1053,7 +1080,8 @@ final class PlayerManager: NSObject, ObservableObject {
                         resumeAt: initialProgress,
                         autoplay: autoplay,
                         isThirdParty: true,
-                        thirdPartyQuality: resolved.quality
+                        thirdPartyQuality: resolved.quality,
+                        sourceName: resolved.sourceTitle
                     )
                     self.prefetchNextThirdPartyIfNeeded(currentWasThirdParty: true)
                 }
@@ -1283,12 +1311,18 @@ final class PlayerManager: NSObject, ObservableObject {
         let strict = shouldLockOfficialOnly(song)
         let currentQuality = activeThirdPartyQuality ?? NetworkAudioQuality.thirdPartyPreferred
         let attempted = attemptedThirdPartyQualitiesBySong[song.identityKey] ?? []
-        guard let thirdPartyQuality = currentQuality.fallbackChain.first(where: {
+        // 音质降级链走完后，仍然允许"换一条地址/换一个音源"再试，
+        // 由下面的 excludedHosts 上限控制次数，避免无限重试。
+        let nextQuality = currentQuality.fallbackChain.first(where: {
             !attempted.contains($0.rawValue)
-        }) else {
-            return false
+        })
+        let thirdPartyQuality = nextQuality ?? currentQuality
+        if let nextQuality {
+            attemptedThirdPartyQualitiesBySong[song.identityKey, default: []].insert(nextQuality.rawValue)
+        } else {
+            attemptedThirdPartyQualitiesBySong[song.identityKey] = currentQuality.fallbackChain
+                .reduce(into: Set<String>()) { $0.insert($1.rawValue) }
         }
-        attemptedThirdPartyQualitiesBySong[song.identityKey, default: []].insert(thirdPartyQuality.rawValue)
         var excludedHosts = thirdPartyRetryExcludedHostsBySong[song.identityKey] ?? []
         if let excludingHost, !excludingHost.isEmpty {
             excludedHosts.insert(excludingHost.lowercased())
@@ -1322,7 +1356,8 @@ final class PlayerManager: NSObject, ObservableObject {
                         thirdPartyVIPNotice: notice,
                         resumeAt: resume,
                         isThirdParty: true,
-                        thirdPartyQuality: resolved.quality
+                        thirdPartyQuality: resolved.quality,
+                        sourceName: resolved.sourceTitle
                     )
                 } else {
                     if self.retryThirdPartyIfNeeded() { return }
@@ -1426,7 +1461,8 @@ final class PlayerManager: NSObject, ObservableObject {
                         thirdPartyVIPNotice: notice,
                         resumeAt: resume,
                         isThirdParty: true,
-                        thirdPartyQuality: resolved.quality
+                        thirdPartyQuality: resolved.quality,
+                        sourceName: resolved.sourceTitle
                     )
                 } else {
                     self.finishUnrecoverablePlaybackFailure(song: song, reason: "QQ 第三方解析失败")
@@ -1444,17 +1480,21 @@ final class PlayerManager: NSObject, ObservableObject {
         isThirdParty: Bool = false,
         thirdPartyQuality: ThirdPartyAudioQuality? = nil,
         qqOfficialBR: String? = nil,
-        attemptedQQOfficialBRs: [String] = []
+        attemptedQQOfficialBRs: [String] = [],
+        sourceName: String? = nil
     ) {
         guard ensurePlaybackAllowed(), let loadedSong = currentSong else { return }
+        isResolvingSource = false
         if isThirdParty {
             let quality = thirdPartyQuality ?? NetworkAudioQuality.thirdPartyPreferred
+            activeSourceName = sourceName ?? "第三方音源"
             activeThirdPartyQuality = quality
             activeQQOfficialBR = nil
             if let songKey = currentSong?.identityKey {
                 attemptedThirdPartyQualitiesBySong[songKey, default: []].insert(quality.rawValue)
             }
         } else {
+            activeSourceName = nil
             activeThirdPartyQuality = nil
             activeQQOfficialBR = qqOfficialBR
             if let songKey = currentSong?.identityKey, !attemptedQQOfficialBRs.isEmpty {
@@ -1714,6 +1754,7 @@ final class PlayerManager: NSObject, ObservableObject {
         reason: String,
         message: String? = nil
     ) {
+        isResolvingSource = false
         guard let failedSong = song,
               currentSong?.identityKey == failedSong.identityKey,
               finalizedFailureSongKey != failedSong.identityKey else {

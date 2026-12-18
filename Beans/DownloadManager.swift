@@ -162,20 +162,56 @@ final class DownloadManager: ObservableObject {
             progressOrder.removeAll { $0 == progressKey }
             songProgress.removeValue(forKey: progressKey)
         }
-        let chain = quality.fallbackChain
+        let policySteps = DownloadPolicyStore.shared.activeSteps
+        let songKey = UnblockService.songKey(
+            name: song.name,
+            artists: song.artists,
+            neteaseID: song.source == .netease ? song.id : 0,
+            songSource: song.source,
+            qqMid: song.qqMid,
+            kugouID: song.kugouHash ?? song.kugouAlbumAudioId
+        )
+        let currentSourceID = UnblockService.forcedSourceID
+            ?? UnblockService.recentResolution(forSongKey: songKey)?.sourceID
+        let attempts = DownloadPolicyPlanner.attempts(requested: quality, steps: policySteps)
         var lastError: Error = NetEaseError.unknown("下载失败")
         BeansLogger.shared.log(
-            "下载开始：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue)",
+            "下载开始：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 策略=\(policySteps.map(\.rawValue).joined(separator: ">"))",
             level: .info
         )
 
-        for (index, current) in chain.enumerated() {
+        for (index, attempt) in attempts.enumerated() {
             guard !Task.isCancelled else { return .failure(CancellationError()) }
             transferTokens.removeValue(forKey: progressKey)
             songProgress[progressKey] = SongDownloadProgress(title: song.name, fractionCompleted: nil)
-            // 1) 解析播放地址（与播放共用同一套接口，仅指定当前下载音质）
-            guard let resolved = await resolveURL(song: song, quality: current) else {
+            // 1) 解析播放地址：先同源同平台原音质，再按设置里的顺序放宽平台/音源/音质
+            var resolved: ResolvedDownloadURL?
+            if attempt.usesPlayingFallback {
+                if let recent = UnblockService.recentResolution(forSongKey: songKey) {
+                    BeansLogger.shared.log(
+                        "下载保底：直接使用当前播放地址 \(recent.source) 音质=\(recent.quality.rawValue)",
+                        level: .info
+                    )
+                    resolved = ResolvedDownloadURL(
+                        url: recent.url,
+                        actualQuality: recent.quality,
+                        sourceName: recent.source
+                    )
+                }
+            } else {
+                resolved = await resolveURL(
+                    song: song,
+                    quality: attempt.quality,
+                    scope: attempt,
+                    currentSourceID: currentSourceID
+                )
+            }
+            guard let resolved else {
                 lastError = NetEaseError.unknown("无法解析播放地址（可能为 VIP 歌曲或音源不可用）")
+                BeansLogger.shared.log(
+                    "下载尝试失败：\(song.name) 音质=\(attempt.quality.rawValue) 平台=\(attempt.platform == .all ? "全部" : "当前") 音源=\(attempt.source == .allSources ? "全部" : "当前")",
+                    level: .debug
+                )
                 continue
             }
             guard !Task.isCancelled else { return .failure(CancellationError()) }
@@ -212,7 +248,7 @@ final class DownloadManager: ObservableObject {
                 guard isUsableAudioFile(at: downloaded, response: response) else {
                     lastError = NetEaseError.unknown("返回内容不是有效音频")
                     BeansLogger.shared.log(
-                        "下载音频校验失败，继续尝试降级：\(song.name) 平台=\(song.source.rawValue) 音质=\(current.rawValue) MIME=\(response.mimeType ?? "未知")",
+                        "下载音频校验失败，继续尝试降级：\(song.name) 平台=\(song.source.rawValue) 音质=\(attempt.quality.rawValue) MIME=\(response.mimeType ?? "未知")",
                         level: .debug
                     )
                     try? FileManager.default.removeItem(at: downloaded)
@@ -244,7 +280,7 @@ final class DownloadManager: ObservableObject {
                 lastError = NetEaseError.unknown("保存失败：\(error.localizedDescription)")
                 continue
             }
-            let downgraded = index > 0 || actualQuality != quality
+            let downgraded = index > 0 || attempt.quality != quality || actualQuality != quality
             BeansLogger.shared.log(
                 "下载成功：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 实际音质=\(actualQuality.rawValue) 降级=\(downgraded ? "是" : "否") 地址=\(safeURLSummary(resolved.url))",
                 level: .info
@@ -260,7 +296,7 @@ final class DownloadManager: ObservableObject {
             )
         }
         BeansLogger.shared.log(
-            "下载失败：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 所有候选质量均失败",
+            "下载失败：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 所有策略均失败",
             level: .error
         )
         return .failure(lastError)
@@ -303,7 +339,9 @@ final class DownloadManager: ObservableObject {
     private func resolveURL(
         song: Song,
         quality: DownloadQuality,
-        allowedSourceIDs: Set<String>? = nil
+        allowedSourceIDs: Set<String>? = nil,
+        scope: DownloadAttempt? = nil,
+        currentSourceID: String? = nil
     ) async -> ResolvedDownloadURL? {
         if song.source == .bilibili || song.source == .qishui {
             return nil
@@ -312,6 +350,15 @@ final class DownloadManager: ObservableObject {
         // 下载优先复用已配置的第三方音源，避免播放能用第三方而下载仍走官方地址。
         let thirdPartyID = song.source == .netease ? song.id : 0
         let thirdPartyKugouID = song.kugouHash ?? song.kugouAlbumAudioId
+        // 下载严格按策略顺序走：这一步只试指定的平台/音源范围，不放宽。
+        let platformLimit: [SongSource]? = (scope?.platform == .current) ? [song.source] : nil
+        let sourceLimit: Set<String>? = {
+            guard let scope else { return allowedSourceIDs }
+            guard scope.source == .currentSource, let currentSourceID, !currentSourceID.isEmpty else {
+                return nil
+            }
+            return [currentSourceID]
+        }()
         if let resolved = await UnblockService.resolve(
             name: song.name,
             artists: song.artists,
@@ -321,7 +368,9 @@ final class DownloadManager: ObservableObject {
             qqMediaMid: song.qqMediaMid,
             kugouID: thirdPartyKugouID,
             quality: quality,
-            allowedSourceIDs: allowedSourceIDs
+            allowedSourceIDs: sourceLimit,
+            platforms: platformLimit,
+            strictSourceScope: scope != nil
         ) {
             BeansLogger.shared.log(
                 "下载使用第三方音源：\(song.name) 来源=\(resolved.source) 请求音质=\(quality.rawValue) 实际音质=\(resolved.quality.rawValue)",

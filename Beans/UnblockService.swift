@@ -5,13 +5,21 @@ enum UnblockService {
         let url: URL
         let source: String
         let quality: ThirdPartyAudioQuality
+        /// 提供该地址的音源 id（官方直连时为空）。
+        let sourceID: String
 
         var sourceTitle: String { source }
 
-        init(url: URL, source: String, quality: ThirdPartyAudioQuality = .kb320) {
+        init(
+            url: URL,
+            source: String,
+            quality: ThirdPartyAudioQuality = .kb320,
+            sourceID: String = ""
+        ) {
             self.url = url
             self.source = source
             self.quality = quality
+            self.sourceID = sourceID
         }
     }
 
@@ -62,21 +70,28 @@ enum UnblockService {
         strict: Bool = false,
         excludedHosts: Set<String> = [],
         allowPlatformFallback: Bool? = nil,
-        allowedSourceIDs: Set<String>? = nil
+        allowedSourceIDs: Set<String>? = nil,
+        platforms: [SongSource]? = nil,
+        strictSourceScope: Bool = false
     ) async -> Resolved? {
         let hasSongIdentity = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !artists.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard hasSongIdentity else { return nil }
         let fallbackEnabled = allowPlatformFallback
             ?? (UserDefaults.standard.object(forKey: "beans.enableSourcePlatformFallback") as? Bool ?? true)
-        let candidatePlatforms = sourceCandidates(for: songSource, includeFallbacks: fallbackEnabled)
+        let candidatePlatforms = (platforms?.isEmpty == false)
+            ? (platforms ?? [songSource])
+            : sourceCandidates(for: songSource, includeFallbacks: fallbackEnabled)
         let requestedLock: Set<String>? = {
             let list = allowedSourceIDs ?? forcedSourceID.map { [$0] }
             guard let list, !list.isEmpty else { return nil }
             return list
         }()
         // 锁定某个音源失败时，自动回退到全部音源再试一遍，避免"锁死播不了"。
-        let passes: [Set<String>?] = requestedLock == nil ? [nil] : [requestedLock, nil]
+        // 下载换源时要求严格按策略顺序走，所以 strictSourceScope 下不自动放宽。
+        let passes: [Set<String>?] = (requestedLock == nil || strictSourceScope)
+            ? [requestedLock]
+            : [requestedLock, nil]
         let songLabel = "\(name) - \(artists)"
         PlaybackDiag.shared.log("解析开始：\(songLabel) 平台=\(candidatePlatforms.map(\.rawValue).joined(separator: "/")) 锁定源=\(requestedLock?.count ?? 0)")
 
@@ -146,6 +161,15 @@ enum UnblockService {
             if let resolved {
                 PlaybackDiag.shared.log("平台 \(candidate.rawValue) 命中：音源「\(resolved.source)」耗时 \(elapsed)")
                 storeResolution(resolved, for: cacheKey)
+                rememberRecentResolution(
+                    resolved,
+                    name: name,
+                    artists: artists,
+                    neteaseID: neteaseID,
+                    songSource: songSource,
+                    qqMid: qqMid,
+                    kugouID: kugouID
+                )
                 return resolved
             }
             PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(sources.count) 个音源都没给地址，耗时 \(elapsed)")
@@ -204,6 +228,95 @@ enum UnblockService {
             strict ? "strict" : "normal",
             sourceFingerprint
         ].joined(separator: "|")
+    }
+
+    // MARK: - 最近一次真正播出来的地址（下载兜底用）
+
+    private static let recentLock = NSLock()
+    private static var recentResolutions: [String: (resolved: Resolved, savedAt: Date)] = [:]
+    private static let recentTTL: TimeInterval = 15 * 60
+
+    /// 一首歌的稳定标识，播放与下载共用，用来串起"刚刚播出来的是哪个地址"。
+    static func songKey(
+        name: String,
+        artists: String,
+        neteaseID: Int,
+        songSource: SongSource,
+        qqMid: String?,
+        kugouID: String?
+    ) -> String {
+        [songSource.rawValue, String(neteaseID), qqMid ?? "", kugouID ?? "", name, artists]
+            .joined(separator: "|")
+    }
+
+    private static func rememberRecentResolution(
+        _ resolved: Resolved,
+        name: String,
+        artists: String,
+        neteaseID: Int,
+        songSource: SongSource,
+        qqMid: String?,
+        kugouID: String?
+    ) {
+        let key = songKey(
+            name: name,
+            artists: artists,
+            neteaseID: neteaseID,
+            songSource: songSource,
+            qqMid: qqMid,
+            kugouID: kugouID
+        )
+        recentLock.lock()
+        let now = Date()
+        recentResolutions = recentResolutions.filter { $0.value.savedAt.addingTimeInterval(recentTTL) > now }
+        recentResolutions[key] = (resolved, now)
+        recentLock.unlock()
+    }
+
+    /// 下载兜底：直接拿这首歌最近一次成功播放的地址（也就是"当前播放音质"）。
+    static func recentResolution(forSongKey key: String) -> Resolved? {
+        recentLock.lock()
+        defer { recentLock.unlock() }
+        guard let entry = recentResolutions[key] else { return nil }
+        guard entry.savedAt.addingTimeInterval(recentTTL) > Date() else {
+            recentResolutions.removeValue(forKey: key)
+            return nil
+        }
+        return entry.resolved
+    }
+
+    // MARK: - 音源速度（用来决定先试谁）
+
+    private static let latencyLock = NSLock()
+    private static var sourceLatency: [String: Double] = [:]
+    private static var sourceFailureStreak: [String: Int] = [:]
+
+    static func noteSourceLatency(id: String, seconds: Double) {
+        guard !id.isEmpty else { return }
+        latencyLock.lock()
+        if seconds > 0 {
+            let old = sourceLatency[id] ?? seconds
+            // 指数平滑，避免一次抖动就改变顺序。
+            sourceLatency[id] = old * 0.6 + seconds * 0.4
+            sourceFailureStreak[id] = 0
+        }
+        latencyLock.unlock()
+    }
+
+    static func noteSourceFailure(id: String) {
+        guard !id.isEmpty else { return }
+        latencyLock.lock()
+        sourceFailureStreak[id, default: 0] += 1
+        latencyLock.unlock()
+    }
+
+    private static func sourceRank(of source: ThirdPartySource) -> Double {
+        latencyLock.lock()
+        let latency = sourceLatency[source.id] ?? 4.0
+        let streak = Double(sourceFailureStreak[source.id] ?? 0)
+        latencyLock.unlock()
+        // 平均耗时越长、最近连续失败越多，越靠后。
+        return latency + streak * 5.0
     }
 
     private static func cachedResolution(for key: String, excludedHosts: Set<String>) -> Resolved? {
@@ -315,26 +428,17 @@ enum UnblockService {
         var seen = Set<String>()
         let uniqueSources = sources.filter { seen.insert(requestFingerprint(for: $0)).inserted }
 
-        // 慢源/失效源不要拖住播放：全部候选一起请求，最快命中的播放地址直接返回。
-        return await withTaskGroup(of: Resolved?.self) { group in
-            for source in uniqueSources {
+        // 谁快先试谁：按历史耗时排序后，只同时跑 2 个。
+        // 之前 5 个脚本一起上会把 JS 运行时挤满，每个都更慢，反而拖时间。
+        let ordered = uniqueSources.sorted { sourceRank(of: $0) < sourceRank(of: $1) }
+        let windowSize = min(2, ordered.count)
+        return await withTaskGroup(of: (String, Resolved?).self) { group in
+            var nextIndex = 0
+            while nextIndex < windowSize {
+                let source = ordered[nextIndex]
                 group.addTask {
-                    if isScriptSource(source) {
-                        return await scriptSourceRequest(
-                            source: source,
-                            name: name,
-                            artists: artists,
-                            neteaseID: neteaseID,
-                            songSource: songSource,
-                            qqMid: qqMid,
-                            qqMediaMid: qqMediaMid,
-                            kugouID: kugouID,
-                            preferredQuality: quality,
-                            excludedHosts: excludedHosts
-                        )
-                    }
-                    return await presetSourceRequest(
-                        source: source,
+                    await requestOneSource(
+                        source,
                         name: name,
                         artists: artists,
                         neteaseID: neteaseID,
@@ -342,19 +446,88 @@ enum UnblockService {
                         qqMid: qqMid,
                         qqMediaMid: qqMediaMid,
                         kugouID: kugouID,
-                        preferredQuality: quality,
+                        quality: quality,
                         excludedHosts: excludedHosts
                     )
                 }
+                nextIndex += 1
             }
-            for await result in group {
-                if let result {
+            while let finished = await group.next() {
+                if let result = finished.1 {
                     group.cancelAll()
                     return result
+                }
+                if nextIndex < ordered.count {
+                    let source = ordered[nextIndex]
+                    group.addTask {
+                        await requestOneSource(
+                            source,
+                            name: name,
+                            artists: artists,
+                            neteaseID: neteaseID,
+                            songSource: songSource,
+                            qqMid: qqMid,
+                            qqMediaMid: qqMediaMid,
+                            kugouID: kugouID,
+                            quality: quality,
+                            excludedHosts: excludedHosts
+                        )
+                    }
+                    nextIndex += 1
                 }
             }
             return nil
         }
+    }
+
+    /// 单独向一个音源要地址，顺便记下它快不快。
+    private static func requestOneSource(
+        _ source: ThirdPartySource,
+        name: String,
+        artists: String,
+        neteaseID: Int,
+        songSource: SongSource,
+        qqMid: String?,
+        qqMediaMid: String?,
+        kugouID: String?,
+        quality: ThirdPartyAudioQuality,
+        excludedHosts: Set<String>
+    ) async -> (String, Resolved?) {
+        let startedAt = Date()
+        let result: Resolved?
+        if isScriptSource(source) {
+            result = await scriptSourceRequest(
+                source: source,
+                name: name,
+                artists: artists,
+                neteaseID: neteaseID,
+                songSource: songSource,
+                qqMid: qqMid,
+                qqMediaMid: qqMediaMid,
+                kugouID: kugouID,
+                preferredQuality: quality,
+                excludedHosts: excludedHosts
+            )
+        } else {
+            result = await presetSourceRequest(
+                source: source,
+                name: name,
+                artists: artists,
+                neteaseID: neteaseID,
+                songSource: songSource,
+                qqMid: qqMid,
+                qqMediaMid: qqMediaMid,
+                kugouID: kugouID,
+                preferredQuality: quality,
+                excludedHosts: excludedHosts
+            )
+        }
+        if result != nil {
+            noteSourceLatency(id: source.id, seconds: Date().timeIntervalSince(startedAt))
+        } else {
+            noteSourceFailure(id: source.id)
+        }
+        return (source.id, result)
     }
 
     private static func canUse(source: ThirdPartySource, songSource: SongSource, neteaseID: Int, qqMid: String?, kugouID: String?) -> Bool {
@@ -605,7 +778,8 @@ enum UnblockService {
         return Resolved(
             url: playURL,
             source: source.name,
-            quality: ThirdPartyAudioQuality(sourceValue: quality) ?? .kb320
+            quality: ThirdPartyAudioQuality(sourceValue: quality) ?? .kb320,
+            sourceID: source.id
         )
     }
 

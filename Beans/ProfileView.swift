@@ -1968,6 +1968,7 @@ struct AccountHubSheet: View {
 struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
+    @StateObject private var downloadPolicy = DownloadPolicyStore.shared
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var auth: AuthStore
@@ -2606,10 +2607,11 @@ struct SettingsView: View {
     private var showChangelogSettings: Bool { false }
     private var showSupportSettings: Bool { false }
     private var showDownloadNamingSettings: Bool { settingsMatches("命名 歌名 歌手 排序 下载 文件") }
+    private var showDownloadPolicySettings: Bool { settingsMatches("下载 换源 策略 音质 顺序 保底 降级") }
     private var hasSettingsSearchResults: Bool {
         showAccountSettings || showAppearanceSettings || showWallpaperSettings || showPlatformSettings
             || showAudioSettings || showPlaybackSettings || showEqualizerSettings
-            || showBackupSettings || showDownloadNamingSettings
+            || showBackupSettings || showDownloadNamingSettings || showDownloadPolicySettings
     }
 
     @ViewBuilder
@@ -2644,6 +2646,8 @@ struct SettingsView: View {
             if showBackupSettings { backupSection }
             if showBackupSettings { catalogDivider }
             if showDownloadNamingSettings { downloadNamingSection }
+            if showDownloadNamingSettings && showDownloadPolicySettings { catalogDivider }
+            if showDownloadPolicySettings { downloadPolicySection }
         }
     }
 
@@ -4131,6 +4135,101 @@ struct SettingsView: View {
                 BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
+    }
+
+    private var downloadPolicySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.branch")
+                    .foregroundStyle(Color.beansAmber)
+                Text("下载换源顺序")
+                    .font(BeansFont.appFont(15))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+
+            VStack(spacing: 0) {
+                ForEach(Array(downloadPolicy.steps.enumerated()), id: \.element) { index, step in
+                    downloadPolicyRow(step: step, index: index)
+                    if index != downloadPolicy.steps.count - 1 {
+                        Divider()
+                            .overlay(Color.primary.opacity(0.08))
+                            .padding(.leading, 52)
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+
+            Text("下载先按你要的音质、在当前音源当前平台试一次；不行就照这个顺序一路放宽，谁先给得出能下的地址就用谁，全都不行才走保底。")
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private func downloadPolicyRow(step: DownloadPolicyStep, index: Int) -> some View {
+        let enabled = downloadPolicy.isEnabled(step)
+        let isFirst = index == 0
+        let isLast = index == downloadPolicy.steps.count - 1
+        return HStack(spacing: 12) {
+            Text("\(index + 1)")
+                .font(BeansFont.appFont(13, .semibold))
+                .foregroundStyle(enabled ? Color.beansAmber : Color.beansComment)
+                .frame(width: 20, alignment: .center)
+            Image(systemName: step.icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(enabled ? Color.beansLabel : Color.beansComment)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(step.title)
+                    .font(BeansFont.appFont(14))
+                    .foregroundStyle(enabled ? Color.beansLabel : Color.beansComment)
+                Text(step.detail)
+                    .font(BeansFont.appFont(11))
+                    .foregroundStyle(Color.beansComment)
+            }
+            Spacer(minLength: 8)
+            VStack(spacing: 2) {
+                Button {
+                    BeansHaptics.select()
+                    downloadPolicy.move(step, offset: -1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isFirst ? Color.beansComment.opacity(0.3) : Color.beansComment)
+                        .frame(width: 22, height: 18)
+                }
+                .buttonStyle(.plain)
+                .disabled(isFirst)
+                Button {
+                    BeansHaptics.select()
+                    downloadPolicy.move(step, offset: 1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isLast ? Color.beansComment.opacity(0.3) : Color.beansComment)
+                        .frame(width: 22, height: 18)
+                }
+                .buttonStyle(.plain)
+                .disabled(isLast)
+            }
+            Toggle("", isOn: Binding(
+                get: { downloadPolicy.isEnabled(step) },
+                set: { downloadPolicy.setEnabled($0, for: step) }
+            ))
+            .labelsHidden()
+            .tint(Color.beansAmber)
+            .scaleEffect(0.85)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private var backupSection: some View {

@@ -1,0 +1,19 @@
+name: Probe Intel Runner
+
+on:
+  push:
+    branches: [beandev/opt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    steps:
+      - name: Show Xcodes and OS
+        run: |
+          sw_vers
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version || true

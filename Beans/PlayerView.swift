@@ -4658,7 +4658,7 @@ struct PlayerView: View {
                     layoutPart = part
                     layoutPartRaw = part.rawValue
                 } selected: { layoutPart == $0 }
-            case .classic:
+            case .classic, .capsule:
                 layoutPartChips(PlayerLayoutPart.classicEditableCases.map { ($0.rawValue, $0) }) { part in
                     layoutPart = part
                     layoutPartRaw = part.rawValue
@@ -4743,7 +4743,7 @@ struct PlayerView: View {
                 case .vinyl, .record:
                     return vinylLayoutData[layoutPart.rawValue]
                         ?? VinylPlayerLayoutStore.defaultEntry(for: layoutPart)
-                case .classic:
+                case .classic, .capsule:
                     return layoutData[layoutPart.rawValue]
                         ?? PlayerLayoutStore.defaultEntry(for: layoutPart)
                 }
@@ -4760,7 +4760,7 @@ struct PlayerView: View {
                     appleLayout.set(value, for: appleLayoutPart)
                 case .vinyl, .record:
                     vinylLayoutData[layoutPart.rawValue] = value
-                case .classic:
+                case .classic, .capsule:
                     layoutData[layoutPart.rawValue] = value
                 }
             }
@@ -4804,7 +4804,7 @@ struct PlayerView: View {
             appleLayout.reset(appleLayoutPart)
         case .vinyl, .record:
             vinylLayoutData.removeValue(forKey: layoutPart.rawValue)
-        case .classic:
+        case .classic, .capsule:
             resetCurrentLayoutPart()
         }
     }
@@ -4819,7 +4819,7 @@ struct PlayerView: View {
             appleLayout.resetAll()
         case .vinyl, .record:
             vinylLayoutData = [:]
-        case .classic:
+        case .classic, .capsule:
             layoutData = [:]
         }
     }
@@ -5112,7 +5112,7 @@ struct PlayerView: View {
     @ViewBuilder
     private var layoutEditorStyleDebugControls: some View {
         switch layoutEditorStyle {
-        case .classic:
+        case .classic, .capsule:
             classicStyleDebugControls
         case .vinyl, .record:
             vinylStyleDebugControls

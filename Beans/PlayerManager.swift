@@ -622,6 +622,13 @@ final class PlayerManager: NSObject, ObservableObject {
         buildPlayOrder()
     }
 
+    /// 播放页改了音质之后，按新音质重新要一遍地址（进度不丢）。
+    func applyPreferredQualityChange() {
+        guard currentSong != nil else { return }
+        let resume = progress
+        loadCurrent(resumeAt: resume)
+    }
+
     func setRate(_ newRate: Double) {
         rate = newRate
         if isPlaying {

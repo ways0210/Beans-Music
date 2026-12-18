@@ -28,6 +28,24 @@ enum NetworkAudioQuality {
         return .kb320
     }
 
+    /// 播放页手动改音质：写到当前网络类型对应的键上。
+    static func setThirdPartyPreferred(_ quality: ThirdPartyAudioQuality) {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: connectionAwareKey) {
+            switch BeansNetworkStatus.shared.connectionKind {
+            case .wifi:
+                defaults.set(quality.rawValue, forKey: wifiThirdPartyKey)
+                return
+            case .cellular:
+                defaults.set(quality.rawValue, forKey: cellularThirdPartyKey)
+                return
+            case .other, .unavailable:
+                break
+            }
+        }
+        defaults.set(quality.rawValue, forKey: ThirdPartyAudioQuality.storageKey)
+    }
+
     private static func selectedValue(wifiKey: String, cellularKey: String, fallbackKey: String) -> String? {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: connectionAwareKey) else {

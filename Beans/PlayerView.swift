@@ -260,21 +260,30 @@ struct PlayerView: View {
         return text
     }
 
-    // MARK: - 简洁胶囊风格（封面 + 音源 / 音质 / 倍速 + 一行控制）
+    // MARK: - 简洁胶囊风格（封面 → 歌名歌手 → 音源/音质/倍速 → 歌词 → 进度与控制）
 
     private var capsulePlayerScene: some View {
         GeometryReader { geo in
+            // 下面控制区大概占这么高，封面按剩下的空间自动缩，永远不压到顶栏和按钮。
+            let deckReserve: CGFloat = 252
+            let chrome: CGFloat = 292
+            let coverSide = max(
+                150,
+                min(geo.size.width - 64, geo.size.height - deckReserve - chrome, 320)
+            )
             ZStack {
                 background
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     headerBar
-                    capsuleStage(width: min(geo.size.width - 96, 286))
-                        .padding(.top, 4)
+                    capsuleStage(coverSide: coverSide, lyricsHeight: 92)
+                        .padding(.horizontal, 22)
+                        .padding(.top, 6)
                     Spacer(minLength: 0)
                 }
-                .padding(.bottom, 236)
+                .padding(.bottom, deckReserve)
+                .frame(maxHeight: .infinity, alignment: .top)
                 .foregroundStyle(palette.text)
                 .zIndex(10)
 
@@ -288,18 +297,19 @@ struct PlayerView: View {
         }
     }
 
-    private func capsuleStage(width: CGFloat) -> some View {
-        VStack(spacing: 16) {
+    private func capsuleStage(coverSide: CGFloat, lyricsHeight: CGFloat) -> some View {
+        VStack(spacing: 10) {
             CoverImage(
                 url: displayCoverURL,
                 song: song,
-                size: width,
+                size: coverSide,
                 cornerRadius: 26,
                 playsCoverVideoAudio: true
             )
             .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
+            .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
 
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Text(song?.name ?? "未在播放")
                     .font(BeansFont.appFont(21, .bold))
                     .foregroundStyle(palette.text)
@@ -313,10 +323,48 @@ struct PlayerView: View {
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 8)
+            .modifier(Layoutable(part: .title, enabled: layoutMode, data: $layoutData, appliesTransform: layoutMode))
 
             capsulePillRow
+                .padding(.top, 2)
+
+            capsuleLyricBlock(height: lyricsHeight)
         }
-        .padding(.horizontal, 26)
+    }
+
+    @ViewBuilder
+    private func capsuleLyricBlock(height: CGFloat) -> some View {
+        if lyrics.isEmpty {
+            Text("暂无歌词")
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(palette.secondary.opacity(0.7))
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+        } else {
+            LyricsSection(
+                lyrics: lyrics,
+                accent: lyricCurrentColor,
+                secondary: palette.secondary,
+                baseFontSize: 16,
+                lineSpacing: 20,
+                glowRadius: 8,
+                showTranslation: lyricTranslation,
+                lyricOffset: CGFloat(lyricOffset)
+            ) { line in
+                BeansHaptics.tap()
+                seekToLyric(line)
+            }
+            .frame(height: height)
+            .clipped()
+        }
+    }
+
+    private var capsuleQualityChoices: [ThirdPartyAudioQuality] {
+        ThirdPartyAudioQuality.supported(for: song?.source ?? .netease)
+    }
+
+    private var capsulePreferredQuality: ThirdPartyAudioQuality {
+        NetworkAudioQuality.thirdPartyPreferred
     }
 
     private var capsulePillRow: some View {
@@ -349,24 +397,50 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
 
-            Text(player.currentQualityLabel)
+            Menu {
+                ForEach(capsuleQualityChoices, id: \.self) { quality in
+                    Button {
+                        BeansHaptics.select()
+                        NetworkAudioQuality.setThirdPartyPreferred(quality)
+                        player.applyPreferredQualityChange()
+                    } label: {
+                        if quality == capsulePreferredQuality {
+                            Label(quality.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(quality.displayName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(player.currentQualityLabel)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                        .opacity(0.5)
+                }
                 .font(BeansFont.appFont(11, .semibold))
                 .foregroundStyle(controlAccent)
-                .lineLimit(1)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(controlAccent.opacity(0.16), in: Capsule())
+            }
 
             Button {
                 BeansHaptics.select()
                 cyclePlaybackRate()
             } label: {
-                Text(capsuleRateLabel)
-                    .font(BeansFont.appFont(11, .semibold))
-                    .foregroundStyle(palette.text.opacity(0.86))
-                    .frame(minWidth: 34)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
+                HStack(spacing: 4) {
+                    Text(capsuleRateLabel)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                        .opacity(0.5)
+                }
+                .font(BeansFont.appFont(11, .semibold))
+                .foregroundStyle(palette.text.opacity(0.86))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -383,7 +457,7 @@ struct PlayerView: View {
     }
 
     private func cyclePlaybackRate() {
-        let options: [Double] = [1.0, 1.25, 1.5, 2.0]
+        let options: [Double] = [1.0, 1.25, 1.5, 2.0, 0.75]
         let current = player.rate
         let next = options.first { $0 > current + 0.001 } ?? options[0]
         player.setRate(next)
@@ -3467,7 +3541,7 @@ struct PlayerView: View {
                         appliesTransform: !appliesPortraitLayout
                     ))
             } else {
-                if !layoutMode, layoutRenderingStyle == .classic || layoutRenderingStyle == .capsule {
+                if !layoutMode, layoutRenderingStyle == .classic {
                     playerSourceBadge
                         .padding(.bottom, 6)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -4285,6 +4359,9 @@ struct PlayerView: View {
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 controlDeck(bottomInset: previewGeometry.safeAreaInsets.bottom)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            } else if layoutRenderingStyle == .capsule {
+                                capsulePlayerScene
+                                    .frame(width: canvasSize.width, height: canvasSize.height)
                             } else {
                                 VStack(spacing: 0) {
                                     headerBar

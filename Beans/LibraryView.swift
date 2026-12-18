@@ -73,6 +73,9 @@ struct LibraryView: View {
 
     @State private var showHistory = false
     @State private var showWebDAV = false
+    @State private var showImportPlaylistSheet = false
+    /// 歌单页的两个大入口：网络歌单 / 本地歌单（点进去才展开）
+    @State private var libraryFolder: LibraryFolder?
     @State private var showLibraryPlatformMenu = false
     @State private var showProfile = false
     @State private var showSectionSort = false
@@ -186,10 +189,12 @@ struct LibraryView: View {
                     } else {
                         header
                     }
-                    // 板块按用户自定义顺序渲染（可拖拽排序）
-                    ForEach(libraryOrder, id: \.self) { key in
-                        switch key {
-                        case "本地音乐库":
+                    if let folder = libraryFolder {
+                        libraryFolderHeader(folder)
+                        switch folder {
+                        case .cloud:
+                            cloudFolderContent
+                        case .local:
                             LocalMusicSection()
                             Button {
                                 showWebDAV = true
@@ -198,18 +203,9 @@ struct LibraryView: View {
                                     .font(BeansFont.appFont(15, .semibold))
                                     .foregroundStyle(Color.beansLabel)
                             }
-                        case "我的歌单":
-                            switch source {
-                            case .netease: playlistsSection
-                            case .qq: qqSection
-                            case .kugou: kugouSection
-                            case .qishui, .bilibili: EmptyView()
-                            }
-                        case "最近播放":
-                            historySection
-                        default:
-                            EmptyView()
                         }
+                    } else {
+                        libraryFolderCards
                     }
                 }
                 .padding(.horizontal, isNativeClean ? 24 : 16)
@@ -255,6 +251,10 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showWebDAV) {
             WebDAVView().environmentObject(player)
+        }
+        .sheet(isPresented: $showImportPlaylistSheet) {
+            PlaylistImportSheet()
+                .environmentObject(theme)
         }
         .sheet(isPresented: $showSectionSort) {
             SectionOrderSheet(
@@ -726,6 +726,123 @@ struct LibraryView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .beansCardShadow(radius: 8, y: 3)
             }
+        }
+    }
+
+    enum LibraryFolder {
+        case cloud
+        case local
+    }
+
+    private var libraryFolderCards: some View {
+        VStack(spacing: 14) {
+            libraryFolderCard(
+                .cloud,
+                icon: "cloud",
+                title: "网络歌单",
+                subtitle: "各平台云端歌单 · 导入别人的歌单"
+            )
+            libraryFolderCard(
+                .local,
+                icon: "internaldrive",
+                title: "本地歌单",
+                subtitle: "本机歌单总目录 · 新建 / 播放 / 下载 / 排序"
+            )
+        }
+        .padding(.top, 4)
+    }
+
+    private func libraryFolderCard(_ folder: LibraryFolder, icon: String, title: String, subtitle: String) -> some View {
+        Button {
+            BeansHaptics.select()
+            withAnimation(.easeInOut(duration: 0.2)) { libraryFolder = folder }
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.beansAmber.opacity(0.16))
+                        .frame(width: 54, height: 54)
+                    Image(systemName: icon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringKey(title))
+                        .font(BeansFont.appFont(17, .bold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(LocalizedStringKey(subtitle))
+                        .font(BeansFont.appFont(12))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.beansComment.opacity(0.6))
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .beansCardShadow(radius: 8, y: 3)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func libraryFolderHeader(_ folder: LibraryFolder) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                BeansHaptics.tap()
+                withAnimation(.easeInOut(duration: 0.2)) { libraryFolder = nil }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .bold))
+                    Text("返回")
+                        .font(BeansFont.appFont(14, .semibold))
+                }
+                .foregroundStyle(Color.beansAmber)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 10)
+                .background { BeansSurface(shape: Capsule()) }
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Text(folder == .cloud ? "网络歌单" : "本地歌单")
+                .font(BeansFont.appFont(16, .bold))
+                .foregroundStyle(Color.beansLabel)
+
+            Spacer(minLength: 0)
+
+            // 与返回按钮等宽的占位，让标题居中
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .bold))
+                Text("返回")
+                    .font(BeansFont.appFont(14, .semibold))
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .opacity(0)
+        }
+    }
+
+    @ViewBuilder
+    private var cloudFolderContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GlassButton(title: "导入歌单", systemName: "doc.on.clipboard") {
+                showImportPlaylistSheet = true
+            }
+            switch source {
+            case .netease: playlistsSection
+            case .qq: qqSection
+            case .kugou: kugouSection
+            case .qishui, .bilibili: EmptyView()
+            }
+            historySection
         }
     }
 

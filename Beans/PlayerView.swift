@@ -335,7 +335,7 @@ struct PlayerView: View {
             LyricsSection(
                 lyrics: lyrics,
                 accent: lyricCurrentColor,
-                secondary: palette.secondary,
+                secondary: lyricDimColor,
                 baseFontSize: 21,
                 lineSpacing: 26,
                 glowRadius: 10,
@@ -411,7 +411,7 @@ struct PlayerView: View {
             LyricsSection(
                 lyrics: lyrics,
                 accent: lyricCurrentColor,
-                secondary: palette.secondary,
+                secondary: lyricDimColor,
                 baseFontSize: 16,
                 lineSpacing: 20,
                 glowRadius: 8,
@@ -453,6 +453,7 @@ struct PlayerView: View {
         }
         .frame(maxWidth: 380)
         .frame(maxWidth: .infinity)
+        .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
     }
 
     private func capsuleActionButton(

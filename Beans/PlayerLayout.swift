@@ -25,6 +25,7 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
     case queue = "播放列表"
     case lyric = "歌词"
     case grabber = "指示线"
+    case capsuleActions = "底部四个按钮"
 
     var id: String { rawValue }
 
@@ -38,7 +39,7 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
 
     /// 简洁胶囊只有封面 / 歌名 / 歌词三块需要挪，其它都是自适应排版
     static var capsuleEditableCases: [PlayerLayoutPart] {
-        [.cover, .title, .previewLyric, .progress, .controls]
+        [.cover, .title, .previewLyric, .progress, .controls, .capsuleActions]
     }
 
     static var vinylEditableCases: [PlayerLayoutPart] {
@@ -245,6 +246,8 @@ enum PlayerLayoutStore {
             return PlayerLayoutEntry(x: 0, y: 27, scale: 0.7)
         case .lyric:
             return PlayerLayoutEntry(x: 0, y: 0, scale: 1)
+        case .capsuleActions:
+            return PlayerLayoutEntry()
         }
     }
 }

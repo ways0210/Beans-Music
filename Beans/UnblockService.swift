@@ -507,7 +507,8 @@ enum UnblockService {
             return nil
         }
 
-        let qualities = qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality)
+        // 最多试两档音质，别让一个失效源把整首歌拖到几十秒。
+        let qualities = Array(qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(2))
         for songID in songIDs {
             for quality in qualities {
                 if let resolved = await LXScriptSourceRunner.shared.resolve(

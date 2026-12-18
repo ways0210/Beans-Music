@@ -289,10 +289,12 @@ final class BeansLXScriptBridge: NSObject, BeansLXScriptBridgeExports {
             }
         }
 
+        PlaybackDiag.shared.log("脚本请求：\(requestURL.host ?? "?") \(request.httpMethod ?? "GET")")
         session.dataTask(with: request) { [weak self] data, response, error in
             guard let self else { return }
             self.runtimeQueue.async {
                 if let error {
+                    PlaybackDiag.shared.log("脚本请求失败：\(requestURL.host ?? "?") \(error.localizedDescription)")
                     callback.call(withArguments: [[ "message": error.localizedDescription ], NSNull()])
                     return
                 }
@@ -747,9 +749,13 @@ final class BeansLXScriptRuntime {
             }
         }
 
+        let startedAt = Date()
         let deadline = DispatchTime.now() + timeout
         if semaphore.wait(timeout: deadline) == .timedOut {
             BeansLogger.shared.log("第三方脚本调用超时：\(sourceID) \(Int(timeout))s", level: .debug)
+            PlaybackDiag.shared.log("脚本无响应：\(sourceID) 等满 \(Int(timeout))s")
+        } else {
+            PlaybackDiag.shared.log("脚本返回：\(sourceID) 用时 \(String(format: "%.1fs", Date().timeIntervalSince(startedAt)))")
         }
         resultLock.lock()
         let finalResult = result
@@ -851,11 +857,14 @@ final class LXScriptSourceRunner {
         quality: String,
         excludedHosts: Set<String>
     ) async -> UnblockService.Resolved? {
-        await withCheckedContinuation { continuation in
-            runtimeQueue.async {
+        // 注意：不能把"阻塞等脚本"放到共享串行队列里，
+        // 否则多个音源会一个个排队，5 个源 × 12 秒 = 一分多钟。
+        guard let runtime = runtime(for: source, script: script) else { return nil }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: self.resolveSync(
+                    runtime: runtime,
                     source: source,
-                    script: script,
                     songSource: songSource,
                     songID: songID,
                     qqMid: qqMid,
@@ -871,8 +880,8 @@ final class LXScriptSourceRunner {
     }
 
     private func resolveSync(
+        runtime: BeansLXScriptRuntime,
         source: ThirdPartySource,
-        script: String,
         songSource: SongSource,
         songID: String,
         qqMid: String?,
@@ -883,7 +892,6 @@ final class LXScriptSourceRunner {
         quality: String,
         excludedHosts: Set<String>
     ) -> UnblockService.Resolved? {
-        let runtime = runtime(for: source, script: script)
         let payload: [String: Any] = [
             "action": "musicUrl",
             "source": providerCode(for: songSource),
@@ -900,7 +908,10 @@ final class LXScriptSourceRunner {
                 )
             ]
         ]
-        guard let raw = runtime?.invokeRequest(payload: payload) else { return nil }
+        guard let raw = runtime.invokeRequest(payload: payload) else {
+            PlaybackDiag.shared.log("音源「\(source.name)」没给地址：平台=\(providerCode(for: songSource)) 歌曲ID=\(songID) 音质=\(quality)")
+            return nil
+        }
         guard let urlString = extractURLString(from: raw),
               let url = URL(string: urlString),
               let playable = playableURL(url, excludedHosts: excludedHosts) else {
@@ -913,8 +924,12 @@ final class LXScriptSourceRunner {
         )
     }
 
+    private let cacheLock = NSLock()
+
     private func runtime(for source: ThirdPartySource, script: String) -> BeansLXScriptRuntime? {
         let key = "\(source.id)|\(script.hashValue)"
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         if let cached = cache[key] { return cached }
         guard let runtime = BeansLXScriptRuntime(source: source, script: script) else { return nil }
         cache[key] = runtime

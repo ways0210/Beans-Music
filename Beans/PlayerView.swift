@@ -208,36 +208,235 @@ struct PlayerView: View {
         return CoverPalette.fallback(colorScheme: colorScheme)
     }
 
-    /// 封面与控制键之间的音源胶囊：显示当前音源，点一下可手动切换。
+    /// 进度条上方的音源胶囊：显示当前音源，点一下可手动切换。
+    /// 音源名字可能很长（带「(赞助版)[过期: …]」后缀），这里统一收短，避免顶到时间上。
     private var playerSourceBadge: some View {
         Button {
             showSourcePicker = true
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 if player.isResolvingSource {
                     ProgressView()
                         .controlSize(.mini)
-                        .tint(palette.text.opacity(0.75))
+                        .tint(palette.text.opacity(0.72))
                     Text("正在换音源…")
                 } else {
                     Circle()
                         .fill(controlAccent)
-                        .frame(width: 6, height: 6)
-                    Text(player.activeSourceName ?? "官方音源")
+                        .frame(width: 5, height: 5)
+                    Text(compactSourceTitle(player.activeSourceName ?? "官方音源"))
                         .lineLimit(1)
+                        .truncationMode(.middle)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .opacity(0.6)
+                        .font(.system(size: 7, weight: .semibold))
+                        .opacity(0.55)
                 }
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(palette.text.opacity(0.9))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(palette.text.opacity(0.82))
+            .frame(maxWidth: 168)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.2), value: player.isResolvingSource)
+    }
+
+    /// 把「聆澜音源(赞助版)[过期: 27-09-01 14:46:47]」这类长名字压成「聆澜音源」。
+    private func compactSourceTitle(_ raw: String) -> String {
+        var text = raw
+        if let cut = text.firstIndex(where: { $0 == "[" || $0 == "【" }) {
+            text = String(text[text.startIndex..<cut])
+        }
+        for suffix in ["（赞助版）", "(赞助版)", "（赞助）", "(赞助)"] {
+            text = text.replacingOccurrences(of: suffix, with: "")
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { text = "音源" }
+        if text.count > 10 {
+            text = String(text.prefix(9)) + "…"
+        }
+        return text
+    }
+
+    // MARK: - 简洁胶囊风格（封面 + 音源 / 音质 / 倍速 + 一行控制）
+
+    private var capsulePlayerScene: some View {
+        GeometryReader { geo in
+            ZStack {
+                background
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    headerBar
+                    capsuleStage(width: min(geo.size.width - 96, 286))
+                        .padding(.top, 4)
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, 236)
+                .foregroundStyle(palette.text)
+                .zIndex(10)
+
+                controlDeck(bottomInset: geo.safeAreaInsets.bottom)
+                    .frame(maxWidth: .infinity)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .zIndex(9)
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(commentSwipeGesture, including: .all)
+        }
+    }
+
+    private func capsuleStage(width: CGFloat) -> some View {
+        VStack(spacing: 16) {
+            CoverImage(
+                url: displayCoverURL,
+                song: song,
+                size: width,
+                cornerRadius: 26,
+                playsCoverVideoAudio: true
+            )
+            .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
+
+            VStack(spacing: 5) {
+                Text(song?.name ?? "未在播放")
+                    .font(BeansFont.appFont(21, .bold))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(subtitle)
+                    .font(BeansFont.appFont(12))
+                    .foregroundStyle(palette.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+
+            capsulePillRow
+        }
+        .padding(.horizontal, 26)
+    }
+
+    private var capsulePillRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                BeansHaptics.tap()
+                showSourcePicker = true
+            } label: {
+                HStack(spacing: 5) {
+                    if player.isResolvingSource {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(palette.text.opacity(0.7))
+                    } else {
+                        Circle()
+                            .fill(controlAccent)
+                            .frame(width: 5, height: 5)
+                    }
+                    Text(compactSourceTitle(player.activeSourceName ?? "官方音源"))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                        .opacity(0.5)
+                }
+                .font(BeansFont.appFont(11, .medium))
+                .foregroundStyle(palette.text.opacity(0.86))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Text(player.currentQualityLabel)
+                .font(BeansFont.appFont(11, .semibold))
+                .foregroundStyle(controlAccent)
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(controlAccent.opacity(0.16), in: Capsule())
+
+            Button {
+                BeansHaptics.select()
+                cyclePlaybackRate()
+            } label: {
+                Text(capsuleRateLabel)
+                    .font(BeansFont.appFont(11, .semibold))
+                    .foregroundStyle(palette.text.opacity(0.86))
+                    .frame(minWidth: 34)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var capsuleRateLabel: String {
+        let rate = player.rate
+        if abs(rate - rate.rounded()) < 0.001 {
+            return String(format: "%.0fx", rate)
+        }
+        var text = String(format: "%.2f", rate)
+        while text.hasSuffix("0") { text.removeLast() }
+        return text + "x"
+    }
+
+    private func cyclePlaybackRate() {
+        let options: [Double] = [1.0, 1.25, 1.5, 2.0]
+        let current = player.rate
+        let next = options.first { $0 > current + 0.001 } ?? options[0]
+        player.setRate(next)
+    }
+
+    private var capsuleActionRow: some View {
+        HStack(spacing: 0) {
+            capsuleActionButton(icon: "text.bubble", title: "评论", active: false) {
+                guard song != nil else { return }
+                showComments = true
+            }
+            let isFavorite = song.map { localLibrary.containsSong($0) } ?? false
+            capsuleActionButton(
+                icon: isFavorite ? "heart.fill" : "heart",
+                title: "喜欢",
+                active: isFavorite
+            ) {
+                guard let song else { return }
+                toggleLocalFavorite(song)
+            }
+            if downloadFeatureUnlocked {
+                capsuleActionButton(icon: "arrow.down.circle", title: "下载", active: false) {
+                    showDownloadPicker = true
+                }
+            }
+            capsuleActionButton(icon: "moon.zzz", title: "定时", active: false) {
+                showSleepTimer = true
+            }
+        }
+        .frame(maxWidth: 380)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func capsuleActionButton(
+        icon: String,
+        title: String,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            BeansHaptics.tap()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(active ? controlAccent : playerButtonText.opacity(0.82))
+                .frame(width: 46, height: 46)
+                .background { playerButtonSurface(size: 46, active: active) }
+                .clipShape(Circle())
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(GlassPressButtonStyle())
+        .accessibilityLabel(title)
     }
 
     private var controlAccent: Color {
@@ -789,6 +988,8 @@ struct PlayerView: View {
                     }
                 }
                 .contentShape(Rectangle())
+            } else if coverPlayerStyle == .capsule {
+                capsulePlayerScene
             } else if coverPlayerStyle == .record {
                 RecordPlayerView(
                     song: song,
@@ -893,13 +1094,7 @@ struct PlayerView: View {
                 }
             }
         }
-        .overlay(alignment: .bottom) {
-            if song != nil, !layoutMode, !showLyrics {
-                playerSourceBadge
-                    .padding(.bottom, 172)
-                    .transition(.opacity)
-            }
-        }
+
         .onAppear {
             playerViewportSize = rootGeometry.size
             syncPlaybackRenderingSuppression()
@@ -1272,7 +1467,7 @@ struct PlayerView: View {
                 }
             case .vinyl, .record:
                 iPadLandscapeVinylLyricsColumn(geo: geo)
-            case .classic:
+            case .classic, .capsule:
                 LyricsSection(
                     lyrics: lyrics,
                     accent: lyricCurrentColor,
@@ -1390,7 +1585,7 @@ struct PlayerView: View {
             iPadLandscapeAppleMusicLyricsHeader
         case .vinyl, .record:
             iPadLandscapeVinylLyricsHeader
-        case .classic:
+        case .classic, .capsule:
             // 经典样式沿用播放器页的顶部栏，保证横屏与普通播放器使用同一套点击区域。
             headerBar
         }
@@ -1654,7 +1849,7 @@ struct PlayerView: View {
         switch layoutRenderingStyle {
         case .appleMusic:
             iPadLandscapeAppleMusicControlDeck(bottomInset: bottomInset)
-        case .vinyl, .record, .classic:
+        case .vinyl, .record, .classic, .capsule:
             iPadLandscapeCompactControlDeck(bottomInset: bottomInset)
         }
     }
@@ -1779,7 +1974,9 @@ struct PlayerView: View {
                     showAppleMusicQueue.toggle()
                 }
             },
-            onComments: { showComments = true }
+            onComments: { showComments = true },
+            onDownload: { showDownloadPicker = true },
+            downloadEnabled: downloadFeatureUnlocked
         )
     }
 
@@ -2108,7 +2305,7 @@ struct PlayerView: View {
     @ViewBuilder
     private func albumPanel(geo: GeometryProxy) -> some View {
         switch layoutRenderingStyle {
-        case .classic, .appleMusic:
+        case .classic, .appleMusic, .capsule:
             classicAlbumPanel(geo: geo)
         case .vinyl, .record:
             vinylAlbumPanel(geo: geo)
@@ -3229,7 +3426,7 @@ struct PlayerView: View {
             return 136
         case .record:
             return 136
-        case .classic:
+        case .classic, .capsule:
             return 148
         }
     }
@@ -3270,6 +3467,11 @@ struct PlayerView: View {
                         appliesTransform: !appliesPortraitLayout
                     ))
             } else {
+                if !layoutMode, layoutRenderingStyle == .classic || layoutRenderingStyle == .capsule {
+                    playerSourceBadge
+                        .padding(.bottom, 6)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
                 progressBlock(
                     styleOverride: playerButtonStyle == .appleMusic ? 0 : nil,
                     accentOverride: playerButtonStyle == .appleMusic ? .white.opacity(0.92) : nil
@@ -3303,7 +3505,11 @@ struct PlayerView: View {
                         appliesTransform: !appliesPortraitLayout
                     ))
             }
-            if layoutRenderingStyle == .classic {
+            if layoutRenderingStyle == .capsule, !layoutMode {
+                capsuleActionRow
+                    .padding(.top, 12)
+            }
+            if layoutRenderingStyle == .classic || layoutRenderingStyle == .capsule {
                 commentSwipeSurface
             }
         }
@@ -4580,7 +4786,7 @@ struct PlayerView: View {
         case .vinyl, .record:
             layoutPart = .vinylCover
             layoutPartRaw = layoutPart.rawValue
-        case .classic:
+        case .classic, .capsule:
             layoutPart = .cover
             layoutPartRaw = layoutPart.rawValue
         }

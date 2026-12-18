@@ -479,7 +479,9 @@ struct ReferencePlaybackView: View {
                     showQueue.toggle()
                 }
             },
-            onComments: onComments
+            onComments: onComments,
+            onDownload: onDownload,
+            downloadEnabled: downloadFeatureUnlocked
         )
     }
 
@@ -867,6 +869,8 @@ struct AppleMusicPlaybackControls: View {
     let onLyrics: () -> Void
     let onQueue: () -> Void
     let onComments: () -> Void
+    var onDownload: (() -> Void)? = nil
+    var downloadEnabled: Bool = false
 
     var body: some View {
         VStack(spacing: 15) {
@@ -922,12 +926,16 @@ struct AppleMusicPlaybackControls: View {
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
-                HStack(spacing: 44) {
+                HStack(spacing: 38) {
                     actionButton(icon: lyricsActive && !queueActive ? "quote.bubble.fill" : "quote.bubble", active: lyricsActive && !queueActive, action: onLyrics)
                     actionButton(icon: "text.bubble", action: onComments)
+                    if downloadEnabled, let onDownload {
+                        actionButton(icon: "arrow.down.circle", action: onDownload)
+                    }
                     actionButton(icon: "list.bullet", active: queueActive, action: onQueue)
                 }
-                .frame(maxWidth: 500)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
                 .modifier(AppleMusicLayoutTransform(entry: layout.actions))
             }
             .modifier(AppleMusicLayoutTransform(entry: layout.container))

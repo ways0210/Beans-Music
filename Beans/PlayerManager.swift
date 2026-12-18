@@ -204,7 +204,12 @@ final class PlayerManager: NSObject, ObservableObject {
     private var thirdPartyRetryExcludedHostsBySong: [String: Set<String>] = [:]
     /// 记录已经交给 AVPlayer 的第三方音质，失败后选择下一个更低档位。
     private var attemptedThirdPartyQualitiesBySong: [String: Set<String>] = [:]
-    private var activeThirdPartyQuality: ThirdPartyAudioQuality?
+    @Published private(set) var activeThirdPartyQuality: ThirdPartyAudioQuality?
+
+    /// 播放页胶囊显示的音质文案；官方直连时显示"标准"。
+    var currentQualityLabel: String {
+        activeThirdPartyQuality?.displayName ?? "标准"
+    }
     /// 记录 QQ 官方 vkey 已经尝试过的 BR，官方地址实际打不开时继续换档位。
     private var attemptedQQOfficialBRsBySong: [String: Set<String>] = [:]
     private var activeQQOfficialBR: String?

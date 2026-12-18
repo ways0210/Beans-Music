@@ -30,6 +30,18 @@ final class SourceProbeCenter: ObservableObject {
     @Published private(set) var progressText = ""
     @Published private(set) var finishedAt: Date?
 
+    /// 某个音源大部分档位都不可用时，给用户一个"要不要删掉它"的建议。
+    struct DeleteSuggestion: Identifiable, Equatable {
+        let sourceID: String
+        let sourceName: String
+        let okCount: Int
+        let totalCount: Int
+        var id: String { sourceID }
+    }
+
+    @Published var deleteSuggestion: DeleteSuggestion?
+    private var runTask: Task<Void, Never>?
+
     /// 可检测的平台（B 站与汽水已经整块删掉）
     nonisolated static let platforms: [SongSource] = [.netease, .qq, .kugou, .kuwo, .migu]
 
@@ -92,29 +104,49 @@ final class SourceProbeCenter: ObservableObject {
 
         results = orderedPlatforms.map { PlatformResult(source: $0) }
         activeSourceIDs = (sourceIDs?.isEmpty == false) ? sourceIDs : nil
+        deleteSuggestion = nil
         isRunning = true
         finishedAt = nil
         progressText = "准备中…"
 
-        Task { [weak self] in
+        runTask?.cancel()
+        runTask = Task { [weak self] in
             guard let self else { return }
             for (platformIndex, platform) in orderedPlatforms.enumerated() {
+                if Task.isCancelled { return }
                 await self.probe(platform: platform, at: platformIndex, qualities: orderedQualities)
-                if !self.isRunning { return }
+                if !self.isRunning || Task.isCancelled { return }
             }
             self.isRunning = false
             self.progressText = ""
             self.finishedAt = Date()
             self.persist()
+            self.evaluateDeleteSuggestion()
         }
     }
 
+    /// 真正停下来：取消正在跑的探测任务，界面上的"检测中"也一起收掉。
     func cancel() {
+        runTask?.cancel()
+        runTask = nil
         isRunning = false
         progressText = ""
     }
 
+    /// 只勾了一个音源时，成功率不到一半就提示"要不要删掉"。
+    private func evaluateDeleteSuggestion() {
+        guard let ids = activeSourceIDs, ids.count == 1, let sourceID = ids.first else { return }
+        let cells = results.flatMap(\.cells)
+        let total = cells.count
+        guard total >= 2 else { return }
+        let ok = cells.filter(\.isOK).count
+        guard ok * 2 < total else { return }
+        let name = UnblockSourceStore.shared.sources.first(where: { $0.id == sourceID })?.name ?? "该音源"
+        deleteSuggestion = DeleteSuggestion(sourceID: sourceID, sourceName: name, okCount: ok, totalCount: total)
+    }
+
     private func probe(platform: SongSource, at index: Int, qualities: [ThirdPartyAudioQuality]) async {
+        guard !Task.isCancelled else { return }
         progressText = "正在搜索测试歌曲：\(Self.platformTitle(platform))"
         guard let song = await testSong(for: platform) else {
             results[index].errorText = "没搜到测试歌曲（可能是网络或登录问题）"

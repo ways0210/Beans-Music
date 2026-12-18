@@ -419,7 +419,40 @@ struct ProfileView: View {
 
     @State private var cacheSizeBytes: Int64 = 0
     @State private var showCacheClearedHint = false
+    @State private var showPlaybackDiag = false
     @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var cacheAutoCleanDays = 7
+
+    private var playbackDiagCard: some View {
+        Button {
+            BeansHaptics.tap()
+            showPlaybackDiag = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "stethoscope")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("播放诊断")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("播不出来时，看这里记录到哪一步")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
+    }
 
     private var cacheCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -541,6 +574,7 @@ struct ProfileView: View {
                     }
                     customAvatarCard
                     downloadManagerCard
+                    playbackDiagCard
                     cacheCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
@@ -596,6 +630,9 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showDownloadManager) {
             DownloadLibraryView()
+        }
+        .sheet(isPresented: $showPlaybackDiag) {
+            PlaybackDiagSheet()
         }
         .sheet(isPresented: $showHistory) {
             HistoryView()

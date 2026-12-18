@@ -52,6 +52,7 @@ struct SourceProbeSheet: View {
                 if showReport {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button("重新选择") {
+                            if center.isRunning { center.cancel() }
                             showReport = false
                         }
                     }
@@ -59,6 +60,10 @@ struct SourceProbeSheet: View {
             }
         }
         .navigationViewStyle(.stack)
+        .onDisappear {
+            // 面板关掉就停，别让后台一直"检测中"。
+            if center.isRunning { center.cancel() }
+        }
         .onAppear {
             center.loadLastReport()
             showReport = center.finishedAt != nil && !center.results.isEmpty
@@ -161,25 +166,37 @@ struct SourceProbeSheet: View {
             }
 
             Button {
-                center.start(
-                    qualities: Array(selectedQualities),
-                    platforms: Array(selectedPlatforms),
-                    sourceIDs: selectedSources
-                )
-                showReport = true
+                BeansHaptics.tap()
+                if center.isRunning {
+                    center.cancel()
+                } else {
+                    center.start(
+                        qualities: Array(selectedQualities),
+                        platforms: Array(selectedPlatforms),
+                        sourceIDs: selectedSources
+                    )
+                    showReport = true
+                }
             } label: {
-                HStack {
+                HStack(spacing: 8) {
                     Spacer()
-                    Text(center.isRunning ? "正在检测…" : "开始检测")
+                    if center.isRunning {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    Text(center.isRunning ? "停止检测" : "开始检测")
                         .font(BeansFont.appFont(15, .semibold))
                     Spacer()
                 }
                 .padding(.vertical, 12)
-                .background(Color.beansAmber, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(.white)
+                .background(
+                    center.isRunning ? Color.beansComment.opacity(0.25) : Color.beansAmber,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .foregroundStyle(center.isRunning ? Color.beansLabel : .white)
             }
             .buttonStyle(.plain)
-            .disabled(center.isRunning || selectedQualities.isEmpty || selectedPlatforms.isEmpty)
+            .disabled(!center.isRunning && (selectedQualities.isEmpty || selectedPlatforms.isEmpty))
 
             Text("检测只解析地址、读文件大小，不会把歌下载下来。音源失效时，这一档就会显示红格子。")
                 .font(BeansFont.appFont(11))
@@ -209,10 +226,22 @@ struct SourceProbeSheet: View {
                 }
                 Spacer()
                 if center.isRunning {
-                    Button("取消") { center.cancel() }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.beansComment)
+                    Button {
+                        center.cancel()
+                    } label: {
+                        Text("停止检测")
+                            .font(BeansFont.appFont(12, .semibold))
+                            .foregroundStyle(Color.beansComment)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.beansComment.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
+            }
+
+            if let suggestion = center.deleteSuggestion {
+                deleteSuggestionCard(suggestion)
             }
 
             ForEach(center.results) { result in
@@ -320,6 +349,55 @@ struct SourceProbeSheet: View {
                     .foregroundStyle(Color.beansAmber)
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    /// 某个音源大部分档位都拿不到地址时，问一句要不要删。
+    private func deleteSuggestionCard(_ suggestion: SourceProbeCenter.DeleteSuggestion) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.beansAmber)
+                Text("「\(suggestion.sourceName)」大部分档位不可用")
+                    .font(BeansFont.appFont(14, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+            }
+            Text("测了 \(suggestion.totalCount) 档，只有 \(suggestion.okCount) 档能拿到地址。这种音源留着意义不大，删掉能让搜索和播放少等一些。")
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button {
+                    BeansHaptics.tap()
+                    _ = UnblockSourceStore.shared.removeSource(id: suggestion.sourceID)
+                    center.deleteSuggestion = nil
+                } label: {
+                    Text("删掉这个音源")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Color.red.opacity(0.82), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    center.deleteSuggestion = nil
+                } label: {
+                    Text("先留着")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Color.beansComment.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
 

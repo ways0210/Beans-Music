@@ -69,15 +69,31 @@ enum UnblockService {
         let fallbackEnabled = allowPlatformFallback
             ?? (UserDefaults.standard.object(forKey: "beans.enableSourcePlatformFallback") as? Bool ?? true)
         let candidatePlatforms = sourceCandidates(for: songSource, includeFallbacks: fallbackEnabled)
-        // 整个解析最多花 12 秒：宁可先报"换音源失败"，也别让用户干等。
-        let deadline = Date().addingTimeInterval(12)
+        let requestedLock: Set<String>? = {
+            let list = allowedSourceIDs ?? forcedSourceID.map { [$0] }
+            guard let list, !list.isEmpty else { return nil }
+            return list
+        }()
+        // 锁定某个音源失败时，自动回退到全部音源再试一遍，避免"锁死播不了"。
+        let passes: [Set<String>?] = requestedLock == nil ? [nil] : [requestedLock, nil]
+        let songLabel = "\(name) - \(artists)"
+        PlaybackDiag.shared.log("解析开始：\(songLabel) 平台=\(candidatePlatforms.map(\.rawValue).joined(separator: "/")) 锁定源=\(requestedLock?.count ?? 0)")
+
+        for (passIndex, allowList) in passes.enumerated() {
+        if passIndex == 1 {
+            PlaybackDiag.shared.log("锁定音源没解析出来，自动回退全部音源重试")
+        }
+        // 第一遍限制在 10 秒内；回退那一遍给足 25 秒，别把慢音源一律掐死。
+        let deadline = Date().addingTimeInterval(passIndex == 0 ? 10 : 25)
 
         for candidate in candidatePlatforms {
-            if Date() > deadline { break }
+            if Date() > deadline {
+                PlaybackDiag.shared.log("平台 \(candidate.rawValue) 跳过：已超出本遍时间预算")
+                break
+            }
             let sources = UnblockSourceStore.shared.sources
                 .filter { source in
                     guard source.enabled else { return false }
-                    let allowList: Set<String>? = allowedSourceIDs ?? forcedSourceID.map { [$0] }
                     if let allowList, !allowList.isEmpty, !allowList.contains(source.id) {
                         return false
                     }
@@ -87,7 +103,10 @@ enum UnblockService {
                     return isScriptSource(source)
                         || canUse(source: source, songSource: candidate, neteaseID: neteaseID, qqMid: qqMid, kugouID: kugouID)
                 }
-            guard !sources.isEmpty else { continue }
+            guard !sources.isEmpty else {
+                PlaybackDiag.shared.log("平台 \(candidate.rawValue)：没有可用于该平台的音源，跳过")
+                continue
+            }
 
             let cacheKey = resolutionCacheKey(
                 name: name,
@@ -106,6 +125,7 @@ enum UnblockService {
             }
 
             let remaining = max(2.0, deadline.timeIntervalSinceNow)
+            let startedAt = Date()
             let resolved = await withTimeout(seconds: remaining) {
                 await resolveSources(
                     sources,
@@ -120,11 +140,16 @@ enum UnblockService {
                     excludedHosts: excludedHosts
                 )
             }
+            let elapsed = String(format: "%.1fs", Date().timeIntervalSince(startedAt))
             if let resolved {
+                PlaybackDiag.shared.log("平台 \(candidate.rawValue) 命中：音源「\(resolved.source)」耗时 \(elapsed)")
                 storeResolution(resolved, for: cacheKey)
                 return resolved
             }
+            PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(sources.count) 个音源都没给地址，耗时 \(elapsed)")
         }
+        }
+        PlaybackDiag.shared.log("解析失败：所有音源都没给出可用地址")
         return nil
     }
 

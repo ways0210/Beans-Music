@@ -936,7 +936,7 @@ final class PlayerManager: NSObject, ObservableObject {
         if externalSourcesEnabled {
             isResolvingSource = true
             let watchGeneration = generation
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
                 guard let self, self.loadGeneration == watchGeneration, self.isResolvingSource else { return }
                 self.isResolvingSource = false
             }
@@ -1002,7 +1002,8 @@ final class PlayerManager: NSObject, ObservableObject {
             let strictUnlock = shouldLockOfficialOnly(song)
             let quality = (forceKugouStandard && song.source == .kugou) ? .standard : NetworkAudioQuality.officialPreferred
             let thirdPartyQuality = NetworkAudioQuality.thirdPartyPreferred
-            for attempt in 0..<3 {
+            for attempt in 0..<2 {
+                PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试")
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 800_000_000)
                     if Task.isCancelled { return }
@@ -1488,6 +1489,7 @@ final class PlayerManager: NSObject, ObservableObject {
         if isThirdParty {
             let quality = thirdPartyQuality ?? NetworkAudioQuality.thirdPartyPreferred
             activeSourceName = sourceName ?? "第三方音源"
+            PlaybackDiag.shared.log("开始播放：音源「\(activeSourceName ?? "")」音质=\(quality.rawValue)")
             activeThirdPartyQuality = quality
             activeQQOfficialBR = nil
             if let songKey = currentSong?.identityKey {
@@ -1755,6 +1757,7 @@ final class PlayerManager: NSObject, ObservableObject {
         message: String? = nil
     ) {
         isResolvingSource = false
+        PlaybackDiag.shared.log("播放失败：\(song?.name ?? "?") 原因=\(reason)")
         guard let failedSong = song,
               currentSong?.identityKey == failedSong.identityKey,
               finalizedFailureSongKey != failedSong.identityKey else {

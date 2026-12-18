@@ -8,7 +8,6 @@ struct RecordPlayerView: View {
     @EnvironmentObject private var clock: PlaybackClock
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var customCovers = CustomSongCoverStore.shared
-    @ObservedObject private var dynamicWallpaper = DynamicWallpaperStore.shared
 
     let song: Song?
     let lyrics: [LyricLine]
@@ -129,10 +128,7 @@ struct RecordPlayerView: View {
 
     private var backdrop: some View {
         ZStack {
-            if dynamicWallpaper.syncsDynamicWallpaperToPlayer {
-                BeansDynamicWallpaperView(forPlayer: true)
-                    .ignoresSafeArea()
-            } else {
+            Group {
                 CoverBlurBackground(url: displayCoverURL, scheme: colorScheme, animationsEnabled: visualsActive)
                 RadialGradient(
                     colors: [.white.opacity(0.12), .clear],

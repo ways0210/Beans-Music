@@ -10,7 +10,6 @@ struct PlayerView: View {
     @EnvironmentObject private var favorites: FavoritesStore
     @ObservedObject private var localLibrary = LocalLibraryStore.shared
     @ObservedObject private var customCovers = CustomSongCoverStore.shared
-    @ObservedObject private var dynamicWallpaper = DynamicWallpaperStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Binding var isPresented: Bool
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
@@ -1094,10 +1093,7 @@ struct PlayerView: View {
 
     private var background: some View {
         ZStack {
-            if dynamicWallpaper.syncsDynamicWallpaperToPlayer {
-                BeansDynamicWallpaperView(forPlayer: true)
-                    .ignoresSafeArea()
-            } else {
+            Group {
                 // 静态渐变：随封面主色取色，不流动（用户要求封面外液态 UI 飘动效果暂停，保持静止）
                 LinearGradient(
                     colors: [palette.backgroundTop, palette.backgroundBottom],

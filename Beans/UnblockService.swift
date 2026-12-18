@@ -371,6 +371,24 @@ enum UnblockService {
         return neteaseID > 0
     }
 
+    /// 只用"明显打得开/打不开"来判定：403/404 这类直接判死，
+    /// 其它情况（CDN 拒绝探测、超时）一律放行，避免误杀能播的地址。
+    private static func isObviouslyPlayable(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 3
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse else { return true }
+        switch http.statusCode {
+        case 401, 403, 404, 410:
+            return false
+        default:
+            return true
+        }
+    }
+
     private static func isScriptSource(_ source: ThirdPartySource) -> Bool {
         let kind = source.kind.lowercased()
         return kind.contains("script") || source.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
@@ -524,7 +542,13 @@ enum UnblockService {
                     quality: quality,
                     excludedHosts: excludedHosts
                 ) {
-                    return resolved
+                    // 高音质经常"解析得到但打不开"（VIP/无权限），
+                    // 先探一下再交出去，打不开就降到下一档，而不是卡在高音质上。
+                    if await isObviouslyPlayable(resolved.url) {
+                        return resolved
+                    }
+                    PlaybackDiag.shared.log("音源「\(source.name)」的 \(quality) 地址打不开，降到下一档")
+                    continue
                 }
             }
         }

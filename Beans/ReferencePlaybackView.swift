@@ -17,6 +17,15 @@ private struct ReferencePlaybackPresentationMetrics {
 struct ReferencePlaybackView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
+    @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
+    @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+
+    /// 设置里手动选的歌词颜色（没开自定义时返回 nil，仍然跟随本风格配色）
+    private var userLyricColor: Color? {
+        guard lyricGradMode == 1 else { return nil }
+        if userLyricColorRaw.hasPrefix("#"), let color = Color(hex: userLyricColorRaw) { return color }
+        return nil
+    }
     @EnvironmentObject private var clock: PlaybackClock
     @EnvironmentObject private var favorites: FavoritesStore
     @Environment(\.colorScheme) private var colorScheme
@@ -674,7 +683,7 @@ struct ReferencePlaybackView: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(line.text.isEmpty ? " " : line.text)
                     .font(BeansFont.appFont(visualFocus ? 27 : 23, visualFocus ? .bold : .semibold))
-                    .foregroundStyle(primaryColor.opacity(visualFocus ? 1 : 0.36))
+                    .foregroundStyle((userLyricColor ?? primaryColor).opacity(visualFocus ? 1 : 0.36))
                     .fixedSize(horizontal: false, vertical: true)
                 if isSelected {
                     Spacer(minLength: 8)

@@ -38,7 +38,7 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
 
     /// 简洁胶囊只有封面 / 歌名 / 歌词三块需要挪，其它都是自适应排版
     static var capsuleEditableCases: [PlayerLayoutPart] {
-        [.cover, .title, .previewLyric]
+        [.cover, .title, .previewLyric, .progress, .controls]
     }
 
     static var vinylEditableCases: [PlayerLayoutPart] {

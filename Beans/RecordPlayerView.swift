@@ -35,6 +35,13 @@ struct RecordPlayerView: View {
     @State private var dismissDragOffset: CGFloat = 0
     @AppStorage("beans.audioQuality") private var playbackQualityRaw = BeansAudioQuality.hires.rawValue
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
+    @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
+    @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+
+    private var lyricFocusColor: Color {
+        guard lyricGradMode == 1, userLyricColorRaw.hasPrefix("#"), let color = Color(hex: userLyricColorRaw) else { return .white }
+        return color
+    }
 
     init(
         song: Song?,
@@ -533,7 +540,7 @@ struct RecordPlayerView: View {
     private var lyricsColumn: some View {
         AppleMusicLyricsSection(
             lyrics: lyrics,
-            primary: .white,
+            primary: lyricFocusColor,
             secondary: .white.opacity(0.58),
             lyricOffset: CGFloat(lyricOffset)
         ) { line in

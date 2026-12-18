@@ -111,6 +111,11 @@ struct PlayerView: View {
     @State private var layoutData: [String: PlayerLayoutEntry] = PlayerLayoutStore.load()
     @State private var vinylLayoutData: [String: PlayerLayoutEntry] = VinylPlayerLayoutStore.load()
     @State private var capsuleLayoutData: [String: PlayerLayoutEntry] = CapsulePlayerLayoutStore.load()
+    /// 进入布局编辑时的快照，取消时原样还原
+    @State private var layoutSnapshot: [String: PlayerLayoutEntry]?
+    @State private var vinylLayoutSnapshot: [String: PlayerLayoutEntry]?
+    @State private var capsuleLayoutSnapshot: [String: PlayerLayoutEntry]?
+    @State private var appleLayoutSnapshot: [String: PlayerLayoutEntry]?
     @State private var iPadLandscapeLayoutData = IPadLandscapeLayoutStore.load()
     @State private var layoutPart: PlayerLayoutPart = .progress
     @ObservedObject private var appleLayout = AppleMusicLayoutStore.shared
@@ -307,7 +312,7 @@ struct PlayerView: View {
                     .zIndex(10)
                 }
 
-                controlDeck(bottomInset: geo.safeAreaInsets.bottom)
+                controlDeck(bottomInset: geo.safeAreaInsets.bottom, deckData: $capsuleLayoutData)
                     .frame(maxWidth: .infinity)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .zIndex(9)
@@ -816,12 +821,12 @@ struct PlayerView: View {
 
     private var albumPreviewLyricColor: Color {
         if albumPreviewLyricColorHex.hasPrefix("#"), let color = Color(hex: albumPreviewLyricColorHex) { return color }
-        return palette.text
+        return lyricCurrentColor
     }
 
     private var albumPreviewDimColor: Color {
         if albumPreviewDimColorHex.hasPrefix("#"), let color = Color(hex: albumPreviewDimColorHex) { return color }
-        return palette.secondary
+        return lyricDimColor
     }
 
     private var progressAccent: Color {
@@ -3480,7 +3485,11 @@ struct PlayerView: View {
     }
 
     @ViewBuilder
-    private func controlDeck(bottomInset: CGFloat, appliesPortraitLayout: Bool = true) -> some View {
+    private func controlDeck(
+        bottomInset: CGFloat,
+        appliesPortraitLayout: Bool = true,
+        deckData: Binding<[String: PlayerLayoutEntry]>? = nil
+    ) -> some View {
         VStack(spacing: 0) {
             if layoutRenderingStyle == .vinyl || layoutRenderingStyle == .record {
                 vinylProgress
@@ -3522,7 +3531,8 @@ struct PlayerView: View {
                 .modifier(Layoutable(
                     part: .progress,
                     enabled: layoutMode && !layoutEditorUsesIPadLandscape,
-                    data: $layoutData,
+                    data: deckData ?? $layoutData,
+                    defaultEntry: deckData == nil ? nil : PlayerLayoutEntry(),
                     appliesTransform: appliesPortraitLayout
                 ))
                 .modifier(IPadLandscapeLayoutable(
@@ -3537,7 +3547,8 @@ struct PlayerView: View {
                     .modifier(Layoutable(
                         part: .controls,
                         enabled: layoutMode && !layoutEditorUsesIPadLandscape,
-                        data: $layoutData,
+                        data: deckData ?? $layoutData,
+                        defaultEntry: deckData == nil ? nil : PlayerLayoutEntry(),
                         appliesTransform: appliesPortraitLayout
                     ))
                     .modifier(IPadLandscapeLayoutable(
@@ -4585,8 +4596,19 @@ struct PlayerView: View {
 
                     Spacer(minLength: 0)
 
+                    Button("取消") {
+                        BeansHaptics.tap()
+                        cancelLayoutEditing()
+                    }
+                    .font(BeansFont.appFont(14, .semibold))
+                    .foregroundStyle(palette.secondary)
+
                     Button("完成") {
                         BeansHaptics.select()
+                        layoutSnapshot = nil
+                        vinylLayoutSnapshot = nil
+                        capsuleLayoutSnapshot = nil
+                        appleLayoutSnapshot = nil
                         layoutMode = false
                     }
                     .font(BeansFont.appFont(14, .semibold))
@@ -5523,12 +5545,29 @@ struct PlayerView: View {
     }
 
     private func prepareLayoutEditor() {
+        layoutSnapshot = layoutData
+        vinylLayoutSnapshot = vinylLayoutData
+        capsuleLayoutSnapshot = capsuleLayoutData
+        appleLayoutSnapshot = appleLayout.entries
         layoutEditorStyleRaw = coverPlayerStyle.rawValue
         selectInitialLayoutPart(for: coverPlayerStyle)
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let isLandscape = playerViewportSize.width > playerViewportSize.height
         layoutEditorUsesIPadLandscape = isPad && isLandscape
         layoutPreviewShowLyrics = false
+    }
+
+    /// 放弃这次编辑：还原进入时的快照
+    private func cancelLayoutEditing() {
+        if let snapshot = layoutSnapshot { layoutData = snapshot }
+        if let snapshot = vinylLayoutSnapshot { vinylLayoutData = snapshot }
+        if let snapshot = capsuleLayoutSnapshot { capsuleLayoutData = snapshot }
+        if let snapshot = appleLayoutSnapshot { appleLayout.entries = snapshot }
+        layoutSnapshot = nil
+        vinylLayoutSnapshot = nil
+        capsuleLayoutSnapshot = nil
+        appleLayoutSnapshot = nil
+        layoutMode = false
     }
 
     private func toggleLyrics() {
@@ -7105,7 +7144,7 @@ struct PlayerSettingsSheet: View {
 
     private func lyricOffsetQuickButton(_ title: String, delta: Double?) -> some View {
         Button {
-            if let delta { lyricOffset = min(2.5, max(-2.5, lyricOffset + delta)) } else { lyricOffset = 0 }
+            if let delta { lyricOffset = min(30, max(-30, lyricOffset + delta)) } else { lyricOffset = 0 }
             BeansHaptics.tap()
         } label: {
             Text(LocalizedStringKey(title))
@@ -7121,7 +7160,7 @@ struct PlayerSettingsSheet: View {
     private var lyricEffectCard: some View {
         settingCard("歌词效果", isExpanded: $lyricEffectExpanded) {
             settingSlider("歌词快慢", valueText: lyricOffsetText) {
-                Slider(value: $lyricOffset, in: -2.5...2.5, step: 0.1)
+                Slider(value: $lyricOffset, in: -30...30, step: 0.1)
                     .tint(Color.beansAmber)
             }
             HStack(spacing: 8) {

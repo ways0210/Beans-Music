@@ -160,7 +160,7 @@ func beansFirstArtistName(_ raw: String?) -> String? {
         .split(separator: "|")
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .first { !$0.isEmpty }
-    return first.map(String.init)
+    return first.map { String($0) }
 }
 
 /// 「聆澜音源(赞助版)[过期: 27-09-01 14:46:47]」→「聆澜音源」

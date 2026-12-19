@@ -59,6 +59,7 @@ struct ArtistHomeSheet: View {
     @State private var loadTask: Task<Void, Never>?
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
     @AppStorage("beans.showSongVIPBadge") private var showSongVIPBadge = true
+    @StateObject private var followedStore = FollowedArtistStore.shared
 
     private var cacheKey: String {
         let identity = artistID?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -196,6 +197,38 @@ struct ArtistHomeSheet: View {
         .beansScrollIndicatorsHidden()
     }
 
+    private var followButton: some View {
+        let name = artist?.name ?? artistName
+        let following = followedStore.isFollowing(name: name, source: artistSource)
+        return Button {
+            BeansHaptics.tap()
+            let nowFollowing = followedStore.toggle(
+                name: name,
+                source: artistSource,
+                avatar: artist?.coverURL
+            )
+            ToastCenter.shared.show(nowFollowing ? "已关注 \(name)" : "已取消关注")
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: following ? "checkmark" : "plus")
+                    .font(.system(size: 11, weight: .bold))
+                Text(following ? "已关注" : "关注")
+                    .font(BeansFont.appFont(13, .semibold))
+            }
+            .foregroundStyle(following ? Color.beansComment : Color.beansAmber)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(
+                Capsule().fill(Color.beansGlassFill)
+            )
+            .overlay(
+                Capsule().strokeBorder(Color.beansAmber.opacity(following ? 0 : 0.35), lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(GlassPressButtonStyle(scale: 0.94))
+        .accessibilityLabel(following ? "取消关注 \(name)" : "关注 \(name)")
+    }
+
     private var hotSongsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("热门歌曲")
@@ -208,6 +241,7 @@ struct ArtistHomeSheet: View {
                         BeansHaptics.tap()
                         player.play(songs: displayedHotSongs, startAt: 0)
                     }
+                    followButton
                     if downloadFeatureUnlocked, displayedHotSongs.count > 1 {
                         GlassIconButton(systemName: "arrow.down.to.line.compact", size: 44, forceLiquid: true) {
                             BeansHaptics.tap()

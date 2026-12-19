@@ -43,7 +43,7 @@ targets:
     info:
       path: Beans/Info.plist
       properties:
-        CFBundleDisplayName: Beans Music
+        CFBundleDisplayName: 随身听
         LSRequiresIPhoneOS: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -92,7 +92,7 @@ targets:
     info:
       path: BeansLiveActivity/Info.plist
       properties:
-        CFBundleDisplayName: Beans Now Playing
+        CFBundleDisplayName: 随身听 实时歌词
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

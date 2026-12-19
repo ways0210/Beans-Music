@@ -135,6 +135,8 @@ struct ProfileView: View {
     @AppStorage(BeansBackendSettings.publicIDRevisionKey) private var publicIDRevision = 0
 
     @State private var showHistory = false
+    @State private var showFollowedArtists = false
+    @StateObject private var followedStore = FollowedArtistStore.shared
     @State private var showDownloadManager = false
 
     /// 统一账号登录面板（网易云 + QQ 音乐整合）
@@ -634,6 +636,10 @@ struct ProfileView: View {
         .sheet(isPresented: $showPlaybackDiag) {
             PlaybackDiagSheet()
         }
+        .sheet(isPresented: $showFollowedArtists) {
+            FollowedArtistsSheet()
+                .environmentObject(theme)
+        }
         .sheet(isPresented: $showHistory) {
             HistoryView()
                 .environmentObject(player)
@@ -822,6 +828,13 @@ struct ProfileView: View {
                     value: player.formattedListeningDuration,
                     icon: "clock"
                 )
+
+                Rectangle()
+                    .fill(Color.beansLabel.opacity(0.10))
+                    .frame(width: 1, height: 30)
+                    .padding(.horizontal, 12)
+
+                followedArtistsEntry(isEnglish: isEnglish)
             }
         }
         .padding(16)
@@ -914,6 +927,44 @@ struct ProfileView: View {
             Spacer(minLength: 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 「我的」页听歌时长右侧：关注的歌手折叠入口，点开才看全部。
+    private func followedArtistsEntry(isEnglish: Bool) -> some View {
+        let _ = followedStore.revision
+        let count = followedStore.artists.count
+        return Button {
+            BeansHaptics.tap()
+            showFollowedArtists = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isEnglish ? "Artists" : "关注歌手")
+                        .font(BeansFont.appFont(11, .medium))
+                        .foregroundStyle(Color.beansSecondary)
+                    HStack(spacing: 3) {
+                        Text(count == 0 ? "—" : "\(count) 位")
+                            .font(BeansFont.appFont(15, .semibold))
+                            .foregroundStyle(Color.beansLabel)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                        if count > 0 {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color.beansComment)
+                        }
+                    }
+                }
+                Spacer(minLength: 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GlassPressButtonStyle(scale: 0.97))
+        .accessibilityLabel(isEnglish ? "Followed artists, \(count)" : "关注的歌手 \(count) 位，点击查看全部")
     }
 
     private var easterEggCard: some View {

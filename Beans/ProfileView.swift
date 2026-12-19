@@ -138,6 +138,7 @@ struct ProfileView: View {
     @State private var showFollowedArtists = false
     @StateObject private var followedStore = FollowedArtistStore.shared
     @State private var showDownloadManager = false
+    @State private var showProfileSourceManager = false
 
     /// 统一账号登录面板（网易云 + QQ 音乐整合）
     @State private var showAccountHub = false
@@ -526,7 +527,7 @@ struct ProfileView: View {
     private var sourceManagerCard: some View {
         Button {
             BeansHaptics.tap()
-            showSourceManager = true
+            showProfileSourceManager = true
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "shippingbox.fill")
@@ -660,6 +661,10 @@ struct ProfileView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("请使用微信扫描上方二维码完成赞助。")
+        }
+        .sheet(isPresented: $showProfileSourceManager) {
+            ThirdPartySourceManagerSheet()
+                .environmentObject(theme)
         }
         .sheet(isPresented: $showDownloadManager) {
             DownloadLibraryView()

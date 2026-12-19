@@ -76,6 +76,7 @@ struct LibraryView: View {
     @State private var showImportPlaylistSheet = false
     /// 歌单页的两个大入口：网络歌单 / 本地歌单（点进去才展开）
     @State private var libraryFolder: LibraryFolder?
+    @State private var showRecentPlayed = false
     @State private var showLibraryPlatformMenu = false
     @State private var showProfile = false
     @State private var showSectionSort = false
@@ -335,9 +336,11 @@ struct LibraryView: View {
             HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
                     libraryTitleButton
-                    Text(librarySubtitle)
-                        .font(BeansFont.appFont(13))
-                        .foregroundStyle(Color.beansComment)
+                    if libraryFolder == .cloud {
+                        Text(librarySubtitle)
+                            .font(BeansFont.appFont(13))
+                            .foregroundStyle(Color.beansComment)
+                    }
                 }
                 Spacer()
                 HStack(spacing: 10) {
@@ -379,10 +382,12 @@ struct LibraryView: View {
                     }
                 }
             }
-            Text(librarySubtitle)
-                .font(BeansFont.appFont(12, .medium))
-                .foregroundStyle(Color.beansComment)
-                .lineLimit(1)
+            if libraryFolder == .cloud {
+                Text(librarySubtitle)
+                    .font(BeansFont.appFont(12, .medium))
+                    .foregroundStyle(Color.beansComment)
+                    .lineLimit(1)
+            }
             Rectangle()
                 .fill(Color.beansLabel.opacity(0.10))
                 .frame(height: 1)
@@ -748,8 +753,44 @@ struct LibraryView: View {
                 title: "本地歌单",
                 subtitle: "本机歌单总目录 · 新建 / 播放 / 下载 / 排序"
             )
+            recentPlayedDisclosure
         }
         .padding(.top, 4)
+    }
+
+    /// 最近播放：默认收起，想看再点开
+    private var recentPlayedDisclosure: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.tap()
+                withAnimation(.easeInOut(duration: 0.2)) { showRecentPlayed.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                    Text("最近播放")
+                        .font(BeansFont.appFont(15, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer(minLength: 8)
+                    Image(systemName: showRecentPlayed ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.beansComment.opacity(0.7))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showRecentPlayed {
+                historySection
+                    .padding(.horizontal, 4)
+            }
+        }
+        .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .beansCardShadow(radius: 8, y: 3)
     }
 
     private func libraryFolderCard(_ folder: LibraryFolder, icon: String, title: String, subtitle: String) -> some View {
@@ -842,7 +883,6 @@ struct LibraryView: View {
             case .kugou: kugouSection
             case .qishui, .bilibili: EmptyView()
             }
-            historySection
         }
     }
 

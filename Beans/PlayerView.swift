@@ -312,10 +312,18 @@ struct PlayerView: View {
                     .zIndex(10)
                 }
 
-                controlDeck(bottomInset: geo.safeAreaInsets.bottom, deckData: $capsuleLayoutData)
+                controlDeck(bottomInset: geo.safeAreaInsets.bottom + 68, deckData: $capsuleLayoutData)
                     .frame(maxWidth: .infinity)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .zIndex(9)
+
+                if !showLyrics {
+                    capsuleActionRow
+                        .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, max(8, geo.safeAreaInsets.bottom + 4))
+                        .zIndex(20)
+                }
             }
             .contentShape(Rectangle())
             .simultaneousGesture(capsuleSwipeGesture, including: layoutMode ? .subviews : .all)
@@ -453,7 +461,6 @@ struct PlayerView: View {
         }
         .frame(maxWidth: 380)
         .frame(maxWidth: .infinity)
-        .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
     }
 
     private func capsuleActionButton(
@@ -3560,10 +3567,7 @@ struct PlayerView: View {
                         appliesTransform: !appliesPortraitLayout
                     ))
             }
-            if layoutRenderingStyle == .capsule, !layoutMode {
-                capsuleActionRow
-                    .padding(.top, 12)
-            }
+
             if layoutRenderingStyle == .classic || layoutRenderingStyle == .capsule {
                 commentSwipeSurface
             }

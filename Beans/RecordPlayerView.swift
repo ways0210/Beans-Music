@@ -37,11 +37,12 @@ struct RecordPlayerView: View {
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+    @AppStorage("beans.lyricGradientOn") private var lyricGradOn = true
     @AppStorage("beans.lyricGradStart") private var lyricGradStartRaw = ""
     @AppStorage("beans.lyricGradEnd") private var lyricGradEndRaw = ""
 
     private var activeLyricGradient: LinearGradient? {
-        guard lyricGradMode == 1,
+        guard lyricGradMode == 1, lyricGradOn,
               lyricGradStartRaw.hasPrefix("#"),
               lyricGradEndRaw.hasPrefix("#"),
               let start = Color(hex: lyricGradStartRaw),

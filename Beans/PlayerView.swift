@@ -80,6 +80,8 @@ struct PlayerView: View {
     @AppStorage("beans.lyricGradEnd") private var lyricGradEndRaw = ""
     /// 渐变模式：0=跟随封面自动取色（默认），1=始终保持用户自定义渐变
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+    /// 流光渐变单独开关：开=当前行用渐变，关=单色（和自定义颜色互斥）
+    @AppStorage("beans.lyricGradientOn") private var lyricGradOn = true
     /// 歌词行距（14~40，默认 24）
     @AppStorage("beans.lyricSpacing") private var lyricLineSpacing = 24
     /// 播放器氛围：背景流动开关 / 速度 / 呼吸光晕强度
@@ -344,6 +346,8 @@ struct PlayerView: View {
                 lyrics: lyrics,
                 accent: lyricCurrentColor,
                 secondary: lyricDimColor,
+                gradientStart: (lyricGradMode == 1 && lyricGradOn ? lyricGradStart : nil),
+                gradientEnd: (lyricGradMode == 1 && lyricGradOn ? lyricGradEnd : nil),
                 baseFontSize: 21,
                 lineSpacing: 26,
                 glowRadius: 10,
@@ -422,8 +426,8 @@ struct PlayerView: View {
                 lyrics: lyrics,
                 accent: lyricCurrentColor,
                 secondary: lyricDimColor,
-                gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
-                gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
+                gradientStart: (lyricGradMode == 1 && lyricGradOn ? lyricGradStart : nil),
+                gradientEnd: (lyricGradMode == 1 && lyricGradOn ? lyricGradEnd : nil),
                 baseFontSize: 16,
                 lineSpacing: 20,
                 glowRadius: 8,
@@ -962,7 +966,7 @@ struct PlayerView: View {
     /// 配色模式：开（保持自定义）时歌词颜色与渐变都一直用用户选色且切歌后不重置；关（默认）时全部自动跟随封面取色
     /// 选了预设时给「当前行」用的渐变；没选就返回 nil，保持单色。
     private var lyricGradientStyle: LinearGradient? {
-        guard lyricGradMode == 1,
+        guard lyricGradMode == 1, lyricGradOn,
               lyricGradStartRaw.hasPrefix("#"),
               lyricGradEndRaw.hasPrefix("#"),
               let start = Color(hex: lyricGradStartRaw),
@@ -1561,8 +1565,8 @@ struct PlayerView: View {
                     lyrics: lyrics,
                     accent: lyricCurrentColor,
                     secondary: lyricDimColor,
-                    gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
-                    gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
+                    gradientStart: (lyricGradMode == 1 && lyricGradOn ? lyricGradStart : nil),
+                    gradientEnd: (lyricGradMode == 1 && lyricGradOn ? lyricGradEnd : nil),
                     baseFontSize: CGFloat(lyricFontSize) * CGFloat(lyricScale),
                     lineSpacing: CGFloat(lyricLineSpacing),
                     glowRadius: lyricGlowRadius,
@@ -3410,8 +3414,8 @@ struct PlayerView: View {
                         lyrics: lyrics,
                         accent: lyricCurrentColor,
                         secondary: lyricDimColor,
-                        gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
-                        gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
+                        gradientStart: (lyricGradMode == 1 && lyricGradOn ? lyricGradStart : nil),
+                        gradientEnd: (lyricGradMode == 1 && lyricGradOn ? lyricGradEnd : nil),
                         baseFontSize: CGFloat(lyricFontSize) * CGFloat(lyricScale),
                         lineSpacing: CGFloat(lyricLineSpacing),
                         glowRadius: lyricGlowRadius,
@@ -6577,6 +6581,7 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.lyricGradStart") private var gradStartRaw = ""
     @AppStorage("beans.lyricGradEnd") private var gradEndRaw = ""
     @AppStorage("beans.lyricGradMode") private var gradMode = 0
+    @AppStorage("beans.lyricGradientOn") private var gradOn = true
     @Binding private var layoutMode: Bool
     @AppStorage("beans.playerLayoutSelectedPart") private var layoutPartRaw = PlayerLayoutPart.progress.rawValue
     @AppStorage("beans.lyricAlignRaw") private var lyricAlignRaw = "center"
@@ -6643,6 +6648,7 @@ struct PlayerSettingsSheet: View {
             gradEndRaw = preset.end
             glowLevel = preset.glow
             gradMode = 1
+            gradOn = true
             BeansHaptics.select()
         } label: {
             VStack(spacing: 5) {
@@ -6688,6 +6694,7 @@ struct PlayerSettingsSheet: View {
             set: { newValue in
                 currentColorRaw = "#" + UIColor(newValue).hexString
                 gradMode = 1
+                gradOn = false
             }
         )
     }
@@ -6702,6 +6709,7 @@ struct PlayerSettingsSheet: View {
             set: { newValue in
                 dimColorRaw = "#" + UIColor(newValue).hexString
                 gradMode = 1
+                gradOn = false
             }
         )
     }
@@ -7240,6 +7248,10 @@ struct PlayerSettingsSheet: View {
             Divider().opacity(0.5)
             settingToggle("保持自定义配色", isOn: Binding(get: { gradMode == 1 }, set: { gradMode = $0 ? 1 : 0 }),
                           caption: "关闭时自动跟随歌曲封面取色调整")
+            settingToggle("流光渐变（当前那句）", isOn: Binding(get: { gradOn }, set: { value in
+                gradOn = value
+                if value { gradMode = 1 }
+            }), caption: "开：当前那句走渐变；关：用下面的单色。改单色会自动关掉渐变")
             ColorPicker("歌词颜色（正在唱那句）", selection: currentColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))
             ColorPicker("歌词颜色（其他行）", selection: dimColor, supportsOpacity: false)
@@ -7250,13 +7262,13 @@ struct PlayerSettingsSheet: View {
                     Text("流光渐变预设")
                         .font(BeansFont.appFont(13, .semibold))
                         .foregroundStyle(Color.beansLabel)
-                    Text(gradMode == 1 ? "正在使用渐变；点下面任意一组直接套用" : "当前是单色；点下面任意一组就切成渐变")
+                    Text(gradOn ? "正在使用渐变；点下面任意一组直接套用" : "当前是单色；点下面任意一组就切成渐变")
                         .font(BeansFont.appFont(10))
                         .foregroundStyle(Color.beansComment)
                 }
                 Spacer()
                 Button("只用单色") {
-                    gradMode = 0
+                    gradOn = false
                     BeansHaptics.select()
                 }
                 .font(BeansFont.appFont(11, .semibold))
@@ -7336,6 +7348,7 @@ struct PlayerSettingsSheet: View {
                     gradStartRaw = ""
                     gradEndRaw = ""
                     gradMode = 0
+                    gradOn = false
                     BeansHaptics.select()
                 }
                 .font(BeansFont.appFont(13))

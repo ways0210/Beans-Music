@@ -19,12 +19,13 @@ struct ReferencePlaybackView: View {
     @EnvironmentObject private var player: PlayerManager
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+    @AppStorage("beans.lyricGradientOn") private var lyricGradOn = true
     @AppStorage("beans.lyricGradStart") private var lyricGradStartRaw = ""
     @AppStorage("beans.lyricGradEnd") private var lyricGradEndRaw = ""
 
     /// 选了「流光渐变」预设时给当前行用的渐变，其它行保持原样。
     private var activeLyricGradient: LinearGradient? {
-        guard lyricGradMode == 1,
+        guard lyricGradMode == 1, lyricGradOn,
               lyricGradStartRaw.hasPrefix("#"),
               lyricGradEndRaw.hasPrefix("#"),
               let start = Color(hex: lyricGradStartRaw),

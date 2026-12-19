@@ -37,6 +37,17 @@ struct RecordPlayerView: View {
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+    @AppStorage("beans.lyricGradStart") private var lyricGradStartRaw = ""
+    @AppStorage("beans.lyricGradEnd") private var lyricGradEndRaw = ""
+
+    private var activeLyricGradient: LinearGradient? {
+        guard lyricGradMode == 1,
+              lyricGradStartRaw.hasPrefix("#"),
+              lyricGradEndRaw.hasPrefix("#"),
+              let start = Color(hex: lyricGradStartRaw),
+              let end = Color(hex: lyricGradEndRaw) else { return nil }
+        return LinearGradient(colors: [start, end], startPoint: .top, endPoint: .bottom)
+    }
 
     private var lyricFocusColor: Color {
         guard lyricGradMode == 1, userLyricColorRaw.hasPrefix("#"), let color = Color(hex: userLyricColorRaw) else { return .white }
@@ -542,7 +553,8 @@ struct RecordPlayerView: View {
             lyrics: lyrics,
             primary: lyricFocusColor,
             secondary: .white.opacity(0.58),
-            lyricOffset: CGFloat(lyricOffset)
+            lyricOffset: CGFloat(lyricOffset),
+            gradient: activeLyricGradient
         ) { line in
             player.seekPrecisely(to: LyricTiming.seekTime(for: line, userOffset: lyricOffset))
         }

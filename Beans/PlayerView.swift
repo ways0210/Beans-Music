@@ -422,6 +422,8 @@ struct PlayerView: View {
                 lyrics: lyrics,
                 accent: lyricCurrentColor,
                 secondary: lyricDimColor,
+                gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
+                gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
                 baseFontSize: 16,
                 lineSpacing: 20,
                 glowRadius: 8,
@@ -958,6 +960,16 @@ struct PlayerView: View {
 
     /// 当前行歌词渐变（可自定义起止色；未设置时自动从封面强调色派生，深浅模式自适应）
     /// 配色模式：开（保持自定义）时歌词颜色与渐变都一直用用户选色且切歌后不重置；关（默认）时全部自动跟随封面取色
+    /// 选了预设时给「当前行」用的渐变；没选就返回 nil，保持单色。
+    private var lyricGradientStyle: LinearGradient? {
+        guard lyricGradMode == 1,
+              lyricGradStartRaw.hasPrefix("#"),
+              lyricGradEndRaw.hasPrefix("#"),
+              let start = Color(hex: lyricGradStartRaw),
+              let end = Color(hex: lyricGradEndRaw) else { return nil }
+        return LinearGradient(colors: [start, end], startPoint: .top, endPoint: .bottom)
+    }
+
     private var lyricGradStart: Color {
         if lyricGradMode == 1, lyricGradStartRaw.hasPrefix("#"), let c = Color(hex: lyricGradStartRaw) { return c }
         return lyricCurrentColor
@@ -1536,7 +1548,8 @@ struct PlayerView: View {
                     lyrics: lyrics,
                     primary: landscapeApplePrimaryColor,
                     secondary: landscapeAppleSecondaryColor,
-                    lyricOffset: CGFloat(lyricOffset)
+                    lyricOffset: CGFloat(lyricOffset),
+                    gradient: lyricGradientStyle
                 ) { line in
                     BeansHaptics.tap()
                     seekToLyric(line)
@@ -1548,8 +1561,8 @@ struct PlayerView: View {
                     lyrics: lyrics,
                     accent: lyricCurrentColor,
                     secondary: lyricDimColor,
-                    gradientStart: lyricGradStart,
-                    gradientEnd: lyricGradEnd,
+                    gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
+                    gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
                     baseFontSize: CGFloat(lyricFontSize) * CGFloat(lyricScale),
                     lineSpacing: CGFloat(lyricLineSpacing),
                     glowRadius: lyricGlowRadius,
@@ -3397,8 +3410,8 @@ struct PlayerView: View {
                         lyrics: lyrics,
                         accent: lyricCurrentColor,
                         secondary: lyricDimColor,
-                        gradientStart: lyricGradStart,
-                        gradientEnd: lyricGradEnd,
+                        gradientStart: (lyricGradMode == 1 ? lyricGradStart : nil),
+                        gradientEnd: (lyricGradMode == 1 ? lyricGradEnd : nil),
                         baseFontSize: CGFloat(lyricFontSize) * CGFloat(lyricScale),
                         lineSpacing: CGFloat(lyricLineSpacing),
                         glowRadius: lyricGlowRadius,
@@ -6622,7 +6635,10 @@ struct PlayerSettingsSheet: View {
 
     /// 预设按钮：点击应用渐变起止色 + 发光强度
     private func presetButton(_ preset: LyricPreset) -> some View {
-        Button {
+        let isSelected = gradMode == 1
+            && gradStartRaw.caseInsensitiveCompare(preset.start) == .orderedSame
+            && gradEndRaw.caseInsensitiveCompare(preset.end) == .orderedSame
+        return Button {
             gradStartRaw = preset.start
             gradEndRaw = preset.end
             glowLevel = preset.glow
@@ -6646,6 +6662,18 @@ struct PlayerSettingsSheet: View {
             .padding(6)
             .frame(maxWidth: .infinity)
             .background { BeansSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? Color.black.opacity(0.85) : Color.clear, lineWidth: 2)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white, Color.black.opacity(0.85))
+                        .padding(4)
+                }
+            }
         }
         .buttonStyle(.plain)
     }

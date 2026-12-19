@@ -19,6 +19,18 @@ struct ReferencePlaybackView: View {
     @EnvironmentObject private var player: PlayerManager
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
+    @AppStorage("beans.lyricGradStart") private var lyricGradStartRaw = ""
+    @AppStorage("beans.lyricGradEnd") private var lyricGradEndRaw = ""
+
+    /// 选了「流光渐变」预设时给当前行用的渐变，其它行保持原样。
+    private var activeLyricGradient: LinearGradient? {
+        guard lyricGradMode == 1,
+              lyricGradStartRaw.hasPrefix("#"),
+              lyricGradEndRaw.hasPrefix("#"),
+              let start = Color(hex: lyricGradStartRaw),
+              let end = Color(hex: lyricGradEndRaw) else { return nil }
+        return LinearGradient(colors: [start, end], startPoint: .top, endPoint: .bottom)
+    }
 
     /// 设置里手动选的歌词颜色（没开自定义时返回 nil，仍然跟随本风格配色）
     private var userLyricColor: Color? {
@@ -681,9 +693,16 @@ struct ReferencePlaybackView: View {
         let visualFocus = isFocused || isSelected
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(line.text.isEmpty ? " " : line.text)
+                Group {
+                    if line.id == currentPlaybackLyricID, let activeLyricGradient {
+                        Text(line.text.isEmpty ? " " : line.text)
+                            .foregroundStyle(activeLyricGradient)
+                    } else {
+                        Text(line.text.isEmpty ? " " : line.text)
+                            .foregroundStyle((userLyricColor ?? primaryColor).opacity(visualFocus ? 1 : 0.36))
+                    }
+                }
                     .font(BeansFont.appFont(visualFocus ? 27 : 23, visualFocus ? .bold : .semibold))
-                    .foregroundStyle((userLyricColor ?? primaryColor).opacity(visualFocus ? 1 : 0.36))
                     .fixedSize(horizontal: false, vertical: true)
                 if isSelected {
                     Spacer(minLength: 8)
@@ -1233,6 +1252,7 @@ struct AppleMusicLyricsSection: View {
     let primary: Color
     let secondary: Color
     let lyricOffset: CGFloat
+    var gradient: LinearGradient? = nil
     let onTapLine: (LyricLine) -> Void
 
     @State private var lyricCenters: [UUID: CGFloat] = [:]
@@ -1384,7 +1404,8 @@ struct AppleMusicLyricsSection: View {
                     enabled: karaokeEnabled,
                     font: BeansFont.appFont(visualFocus ? 27 : 23, visualFocus ? .bold : .semibold),
                     style: primary,
-                    fallbackOpacity: visualFocus ? 1 : 0.36
+                    fallbackOpacity: visualFocus ? 1 : 0.36,
+                    gradient: isActive ? self.gradient : nil
                 )
                     .fixedSize(horizontal: false, vertical: true)
                 if isSelected {

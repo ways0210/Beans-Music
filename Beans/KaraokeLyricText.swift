@@ -12,12 +12,14 @@ struct KaraokeLyricText: View {
     let font: Font
     let style: Color
     let fallbackOpacity: Double
+    /// 当前行要用的渐变（只在 isActive 时生效，不影响逐字高亮以外的行）
+    var gradient: LinearGradient? = nil
 
     @State private var anchorDate = Date()
     @State private var anchorTime = 0.0
 
     var body: some View {
-        if enabled, isActive, let words = line.words, !words.isEmpty {
+        if enabled, isActive, gradient == nil, let words = line.words, !words.isEmpty {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
                 let elapsed = isPlaying
                     ? anchorTime + max(0, context.date.timeIntervalSince(anchorDate))
@@ -32,6 +34,11 @@ struct KaraokeLyricText: View {
                 anchorDate = Date()
                 anchorTime = value
             }
+        } else if let gradient, isActive {
+            Text(line.text.isEmpty ? " " : line.text)
+                .font(font)
+                .foregroundStyle(gradient)
+                .opacity(1)
         } else {
             Text(line.text.isEmpty ? " " : line.text)
                 .font(font)

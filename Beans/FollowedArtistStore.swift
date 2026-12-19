@@ -76,6 +76,17 @@ final class FollowedArtistStore: ObservableObject {
         persist()
     }
 
+    /// 恢复备份后立即从 UserDefaults 重新读一遍。
+    func reloadFromDefaults() {
+        if let data = UserDefaults.standard.data(forKey: Self.storageKey),
+           let decoded = try? JSONDecoder().decode([FollowedArtist].self, from: data) {
+            artists = decoded
+        } else {
+            artists = []
+        }
+        revision &+= 1
+    }
+
     private func persist() {
         revision &+= 1
         if let data = try? JSONEncoder().encode(artists) {

@@ -1134,6 +1134,52 @@ final class PlayerManager: NSObject, ObservableObject {
 
     /// 当前歌曲已经通过第三方音源播放，或当前歌曲属于会员歌曲时，提前解析下一首。
     /// 解析结果只进入 UnblockService 的短缓存，不会改动播放队列或播放器状态。
+    // MARK: - 后续歌曲预加载（等当前歌真的播起来以后再跑，避免抢当前播放的带宽）
+
+    private var upcomingPreloadTask: Task<Void, Never>?
+
+    /// 当前歌开始正常播放 6 秒后，才依次解析后面几首的播放地址；
+    /// 每首之间留出间隔，任何一首失败都不影响正在播的这首。
+    private func startUpcomingPreload() {
+        upcomingPreloadTask?.cancel()
+        upcomingPreloadTask = nil
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: "beans.preload.enabled") as? Bool ?? true
+        guard enabled, externalSourcesEnabled else { return }
+        let count = min(max(defaults.object(forKey: "beans.preload.count") as? Int ?? 3, 1), 5)
+        let interval = min(max(defaults.object(forKey: "beans.preload.interval") as? Int ?? 3, 1), 10)
+        let delay = min(max(defaults.object(forKey: "beans.preload.delay") as? Int ?? 6, 3), 20)
+        upcomingPreloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+            for offset in 1...max(count, 1) {
+                guard let self else { return }
+                if Task.isCancelled { return }
+                let playing = await MainActor.run { self.isPlaying && !self.isBuffering }
+                guard playing else { return }
+                let song = await MainActor.run { self.upcomingSong(offset: offset) }
+                guard let song else { return }
+                _ = await self.resolveThirdParty(
+                    song: song,
+                    quality: NetworkAudioQuality.thirdPartyPreferred,
+                    strict: false
+                )
+                try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
+            }
+        }
+    }
+
+    /// 往后数第 offset 首要用的歌曲（跟随随机/顺序模式）。
+    private func upcomingSong(offset: Int) -> Song? {
+        guard !queue.isEmpty, offset > 0 else { return nil }
+        if playMode == .shuffle, !playOrder.isEmpty {
+            let index = playOrder[(orderPosition + offset) % playOrder.count]
+            return queue.indices.contains(index) ? queue[index] : nil
+        }
+        let index = (currentIndex + offset) % queue.count
+        guard queue.indices.contains(index), index != currentIndex else { return nil }
+        return queue[index]
+    }
+
     private func prefetchNextThirdPartyIfNeeded(currentWasThirdParty: Bool, song: Song? = nil) {
         guard externalSourcesEnabled,
               playMode != .repeatOne,
@@ -1753,6 +1799,7 @@ final class PlayerManager: NSObject, ObservableObject {
             self.finishUnrecoverablePlaybackFailure(song: loadedSong, reason: "播放中断失败")
         }
         updateNowPlaying()
+        startUpcomingPreload()
     }
 
     private func performOnMain(_ work: @escaping () -> Void) {

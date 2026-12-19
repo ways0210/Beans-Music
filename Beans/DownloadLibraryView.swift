@@ -1,14 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// “我的”页里的下载管理：查看、删除、导出已经下载到本机的歌曲。
+/// “我的”页里的下载管理：下载设置（命名 / 换源顺序）+ 已下载歌曲。
+/// 两块都做成折叠，默认只露标题，避免页面被堆满。
 struct DownloadLibraryView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var files: [URL] = []
     @State private var exportItems: [URL] = []
     @State private var showExporter = false
-    @State private var pendingDelete: URL?
+    @State private var showSettingsExpanded = false
+    @State private var showSongsExpanded = true
+    @State private var showDeleteAllConfirm = false
+    @StateObject private var downloadPolicy = DownloadPolicyStore.shared
+    @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
 
     private var directory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -24,43 +29,18 @@ struct DownloadLibraryView: View {
         return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
     }
 
+    private var songsSummary: String {
+        files.isEmpty ? "暂无文件" : "\(files.count) 首 · \(totalSizeText)"
+    }
+
     var body: some View {
         BeansNavigationStack {
-            Group {
-                if files.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "arrow.down.circle")
-                            .font(.system(size: 42, weight: .light))
-                            .foregroundStyle(Color.beansComment)
-                        Text("还没有下载的歌曲")
-                            .font(BeansFont.appFont(15, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                        Text("在歌曲或歌单里点“下载”，文件会保存在这里")
-                            .font(BeansFont.appFont(12))
-                            .foregroundStyle(Color.beansComment)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List {
-                        Section {
-                            ForEach(files, id: \.self) { url in
-                                row(for: url)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            delete(url)
-                                        } label: {
-                                            Label("删除", systemImage: "trash")
-                                        }
-                                    }
-                            }
-                        } header: {
-                            Text("共 \(files.count) 首 · \(totalSizeText)")
-                        }
-                    }
-                    .listStyle(.plain)
-                    .beansScrollContentBackgroundHidden()
-                }
+            List {
+                settingsSection
+                songsSection
             }
+            .listStyle(.insetGrouped)
+            .beansScrollContentBackgroundHidden()
             .navigationTitle("下载管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -76,9 +56,8 @@ struct DownloadLibraryView: View {
                             Label("全部导出", systemImage: "square.and.arrow.up")
                         }
                         Button {
-                            exportItems = files
-                            showExporter = true
                             UIPasteboard.general.string = directory.path
+                            ToastCenter.shared.show("文件夹路径已复制")
                         } label: {
                             Label("复制文件夹路径", systemImage: "doc.on.doc")
                         }
@@ -93,7 +72,156 @@ struct DownloadLibraryView: View {
         .sheet(isPresented: $showExporter, onDismiss: { exportItems = [] }) {
             ShareSheet(items: exportItems)
         }
+        .confirmationDialog("确定删除全部已下载歌曲？删掉后要重新下载。", isPresented: $showDeleteAllConfirm, titleVisibility: .visible) {
+            Button("全部删除", role: .destructive) { deleteAll() }
+            Button("取消", role: .cancel) {}
+        }
         .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
+    }
+
+    // MARK: - 下载设置（折叠）
+
+    private var settingsSection: some View {
+        Section {
+            DisclosureGroup(isExpanded: $showSettingsExpanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("文件命名")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(Color.beansSecondary)
+                    Picker("文件命名", selection: $downloadNameOrder) {
+                        ForEach(DownloadNameOrder.allCases) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("下载下来的歌会按这个顺序命名，例如「歌名 - 歌手.flac」")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("下载换源顺序")
+                        .font(BeansFont.appFont(12, .semibold))
+                        .foregroundStyle(Color.beansSecondary)
+                    ForEach(downloadPolicy.steps) { step in
+                        policyRow(step)
+                    }
+                    Text("下载先按你要的音质在当前平台试；不行就照上面的顺序一路放宽，谁先给得出地址就用谁。")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.vertical, 4)
+            } label: {
+                Label("下载设置", systemImage: "slider.horizontal.3")
+                    .font(BeansFont.appFont(14, .semibold))
+            }
+        }
+    }
+
+    private func policyRow(_ step: DownloadPolicyStep) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: step.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.beansAmber)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title)
+                    .font(BeansFont.appFont(13, .medium))
+                    .foregroundStyle(Color.beansLabel)
+                Text(step.detail)
+                    .font(BeansFont.appFont(10))
+                    .foregroundStyle(Color.beansComment)
+            }
+            Spacer(minLength: 6)
+            Button {
+                BeansHaptics.tap()
+                downloadPolicy.move(step, offset: -1)
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            Button {
+                BeansHaptics.tap()
+                downloadPolicy.move(step, offset: 1)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            Toggle("", isOn: Binding(
+                get: { downloadPolicy.isEnabled(step) },
+                set: { downloadPolicy.setEnabled($0, for: step) }
+            ))
+            .labelsHidden()
+            .tint(Color.beansAmber)
+            .scaleEffect(0.82)
+        }
+    }
+
+    // MARK: - 已下载歌曲（折叠）
+
+    private var songsSection: some View {
+        Section {
+            DisclosureGroup(isExpanded: $showSongsExpanded) {
+                if files.isEmpty {
+                    Text("还没有下载的歌曲")
+                        .font(BeansFont.appFont(13))
+                        .foregroundStyle(Color.beansComment)
+                        .padding(.vertical, 8)
+                } else {
+                    HStack(spacing: 12) {
+                        Button {
+                            BeansHaptics.tap()
+                            exportItems = files
+                            showExporter = true
+                        } label: {
+                            Label("全部导出", systemImage: "square.and.arrow.up")
+                                .font(BeansFont.appFont(12, .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.beansAmber)
+
+                        Spacer()
+
+                        Button {
+                            BeansHaptics.tap()
+                            showDeleteAllConfirm = true
+                        } label: {
+                            Label("全部删除", systemImage: "trash")
+                                .font(BeansFont.appFont(12, .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.red)
+                    }
+                    .padding(.vertical, 4)
+
+                    ForEach(files, id: \.self) { url in
+                        row(for: url)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    delete(url)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("已下载歌曲")
+                        .font(BeansFont.appFont(14, .semibold))
+                    Text(songsSummary)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+            }
+        }
     }
 
     private func row(for url: URL) -> some View {
@@ -163,6 +291,17 @@ struct DownloadLibraryView: View {
         try? FileManager.default.removeItem(at: url)
         reload()
         ToastCenter.shared.show("已删除", duration: 1.5)
+    }
+
+    private func deleteAll() {
+        BeansHaptics.tap()
+        let count = files.count
+        for url in files {
+            try? FileManager.default.removeItem(at: url)
+        }
+        reload()
+        BeansHaptics.success()
+        ToastCenter.shared.show("已删除 \(count) 首")
     }
 
     private func reload() {

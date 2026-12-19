@@ -523,6 +523,38 @@ struct ProfileView: View {
         }
     }
 
+    private var sourceManagerCard: some View {
+        Button {
+            BeansHaptics.tap()
+            showSourceManager = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "shippingbox.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("音源管理")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("导入、检测、排序自定义音源")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var downloadManagerCard: some View {
         Button {
             BeansHaptics.tap()
@@ -576,8 +608,7 @@ struct ProfileView: View {
                     }
                     customAvatarCard
                     downloadManagerCard
-                    playbackDiagCard
-                    cacheCard
+                    sourceManagerCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard
@@ -2059,6 +2090,9 @@ struct SettingsView: View {
     @AppStorage("beans.favoriteDestination") private var favoriteDestinationRaw = FavoriteDestination.local.rawValue
     @AppStorage(BeansHaptics.enabledKey) private var hapticsEnabled = true
     @AppStorage("beans.playback.autoResumeLast") private var autoResumeLastPlayback = false
+    @AppStorage("beans.preload.enabled") private var preloadEnabled = true
+    @AppStorage("beans.preload.count") private var preloadCount = 3
+    @AppStorage("beans.preload.interval") private var preloadInterval = 3
     @AppStorage("beans.labelColorHex") private var labelColorHex = ""
     @AppStorage("beans.homeGreetingText") private var homeGreetingText = ""
     @AppStorage("beans.homeGreetingSize") private var homeGreetingSize = 30.0
@@ -2696,9 +2730,7 @@ struct SettingsView: View {
         SettingsCatalogGroup {
             if showBackupSettings { backupSection }
             if showBackupSettings { catalogDivider }
-            if showDownloadNamingSettings { downloadNamingSection }
-            if showDownloadNamingSettings && showDownloadPolicySettings { catalogDivider }
-            if showDownloadPolicySettings { downloadPolicySection }
+            // 下载文件命名与下载换源顺序已挪到「我的 → 下载管理」里，设置页不再重复。
         }
     }
 
@@ -4062,6 +4094,10 @@ struct SettingsView: View {
 
                 Divider().overlay(Color.beansComment.opacity(0.15))
 
+                preloadSettingsCard
+
+                Divider().overlay(Color.beansComment.opacity(0.15))
+
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 12) {
                         Image(systemName: "heart.fill")
@@ -4156,6 +4192,54 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         }
     }
+    /// 播放链接预加载：等当前歌真的播起来之后，才慢慢解析后面几首的地址。
+    private var preloadSettingsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $preloadEnabled) {
+                HStack(spacing: 12) {
+                    Image(systemName: "link.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.beansAmber)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("播放链接预加载")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("当前这首正常播起来 6 秒后，才去准备后面几首；不会抢当前歌的带宽")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                }
+            }
+            .toggleStyle(.switch)
+            .tint(Color.beansAmber)
+
+            if preloadEnabled {
+                HStack {
+                    Text("预加载数量")
+                        .font(BeansFont.appFont(13))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Stepper("\(preloadCount) 首", value: $preloadCount, in: 1...5)
+                        .font(BeansFont.appFont(13))
+                        .fixedSize()
+                }
+                HStack {
+                    Text("请求间隔")
+                        .font(BeansFont.appFont(13))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Stepper("\(preloadInterval) 秒", value: $preloadInterval, in: 1...10)
+                        .font(BeansFont.appFont(13))
+                        .fixedSize()
+                }
+                Text("只有开着第三方音源时才会预加载；官方直链不需要提前解析。")
+                    .font(BeansFont.appFont(10))
+                    .foregroundStyle(Color.beansComment)
+            }
+        }
+    }
+
     private var downloadNamingSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -4349,6 +4433,12 @@ struct SettingsView: View {
                 }
             }
             .disabled(clearingImageCache)
+            backupActionButton(icon: "internaldrive", title: "清理试听缓存") {
+                BeansHaptics.tap()
+                _ = TryListenCacheCleaner.clearAll()
+                backupMessage = "已清理试听缓存（已下载歌曲和设置不受影响）"
+                ToastCenter.shared.show("已清理试听缓存")
+            }
             if let backupMessage {
                 Text(backupMessage)
                     .font(BeansFont.appFont(11))
@@ -4436,7 +4526,11 @@ struct SettingsView: View {
             guard Self.isBackupCandidateKey(key) else { continue }
             guard !Self.isExcludedBackupKey(key, includeAccounts: includeAccounts, includeWallpapers: includeWallpapers) else { continue }
             // 超大原始 Data 直接跳过（壁纸 base64 已以字符串形式存于 beans.wallpapers.data，不受影响）
-            if let data = value as? Data, data.count > 2 * 1024 * 1024 { continue }
+            // 本地歌单 / 关注歌手可能比较大，单独给到 8 MB；其余仍然 2 MB 上限。
+            let dataLimit = (key == "beans.localLibrary.playlists" || key == "beans.followedArtists.v1")
+                ? 8 * 1024 * 1024
+                : 2 * 1024 * 1024
+            if let data = value as? Data, data.count > dataLimit { continue }
             let safe = backupJSONSafe(value)
             // 逐个校验可序列化，异常类型直接跳过，避免整份备份生成失败
             guard JSONSerialization.isValidJSONObject([key: safe]) else { continue }
@@ -4531,6 +4625,9 @@ struct SettingsView: View {
                 count += 1
             }
         }
+        // 备份里带着本机歌单和关注歌手，恢复后让内存里的数据立刻跟上。
+        LocalLibraryStore.shared.reloadFromDefaults()
+        FollowedArtistStore.shared.reloadFromDefaults()
         BeansLogger.shared.log("恢复配置备份：\(count) 项设置", level: .info)
         if count > 0 {
             BeansHaptics.success()

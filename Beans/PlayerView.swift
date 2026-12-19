@@ -6527,6 +6527,12 @@ struct LyricPreset {
         LyricPreset(name: "草莓奶昔", start: "#FF9AB5", end: "#FF5E8A", glow: 1),
         LyricPreset(name: "鎏金夜曲", start: "#F5D98B", end: "#C9A227", glow: 2),
         LyricPreset(name: "薄荷气泡", start: "#A8F0D4", end: "#2BC48D", glow: 2),
+        LyricPreset(name: "极光青", start: "#7CF5E4", end: "#2C7BE5", glow: 3),
+        LyricPreset(name: "落日橙", start: "#FFB86B", end: "#FF4E6A", glow: 2),
+        LyricPreset(name: "银河蓝紫", start: "#9AA9FF", end: "#6A2CFF", glow: 3),
+        LyricPreset(name: "樱粉流金", start: "#FFD1E8", end: "#FF8FB1", glow: 1),
+        LyricPreset(name: "青柠苏打", start: "#E8FF9A", end: "#2EC4B6", glow: 2),
+        LyricPreset(name: "深海琥珀", start: "#5EE7FF", end: "#FFB03A", glow: 2),
     ]
 }
 
@@ -7208,6 +7214,29 @@ struct PlayerSettingsSheet: View {
                 .font(BeansFont.appFont(14))
             ColorPicker("歌词颜色（其他行）", selection: dimColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))
+            Divider().opacity(0.5)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("流光渐变预设")
+                        .font(BeansFont.appFont(13, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(gradMode == 1 ? "正在使用渐变；点下面任意一组直接套用" : "当前是单色；点下面任意一组就切成渐变")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Button("只用单色") {
+                    gradMode = 0
+                    BeansHaptics.select()
+                }
+                .font(BeansFont.appFont(11, .semibold))
+                .foregroundStyle(Color.beansAmber)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(Array(LyricPreset.all.enumerated()), id: \.offset) { _, preset in
+                    presetButton(preset)
+                }
+            }
             ColorPicker("歌词发光颜色", selection: glowColor, supportsOpacity: false)
                 .font(BeansFont.appFont(14))
             Divider().opacity(0.5)

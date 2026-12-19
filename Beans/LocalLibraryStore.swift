@@ -97,6 +97,16 @@ final class LocalLibraryStore: ObservableObject {
         )
     }
 
+    /// 恢复备份后立即重新读取本机歌单。
+    func reloadFromDefaults() {
+        if let data = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([LocalPlaylist].self, from: data) {
+            playlists = list
+        } else {
+            playlists = []
+        }
+    }
+
     func deletePlaylist(id: UUID) {
         playlists.removeAll { $0.id == id }
     }

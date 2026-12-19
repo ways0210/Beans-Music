@@ -420,109 +420,6 @@ struct ProfileView: View {
         .padding(.top, 4)
     }
 
-    @State private var cacheSizeBytes: Int64 = 0
-    @State private var showCacheClearedHint = false
-    @State private var showPlaybackDiag = false
-    @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var cacheAutoCleanDays = 7
-
-    private var playbackDiagCard: some View {
-        Button {
-            BeansHaptics.tap()
-            showPlaybackDiag = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "stethoscope")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.beansAmber)
-                    .frame(width: 34, height: 34)
-                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("播放诊断")
-                        .font(BeansFont.appFont(14, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Text("播不出来时，看这里记录到哪一步")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.beansComment)
-            }
-            .padding(14)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var cacheCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "internaldrive.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.beansAmber)
-                    .frame(width: 34, height: 34)
-                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("缓存清理")
-                        .font(BeansFont.appFont(14, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Text(showCacheClearedHint ? "已清理试听缓存" : "试听缓存 \(TryListenCacheCleaner.sizeText(cacheSizeBytes))")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
-                }
-                Spacer()
-                Button {
-                    BeansHaptics.tap()
-                    _ = TryListenCacheCleaner.clearAll()
-                    cacheSizeBytes = TryListenCacheCleaner.currentSize()
-                    withAnimation(.easeInOut(duration: 0.2)) { showCacheClearedHint = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                        withAnimation(.easeInOut(duration: 0.2)) { showCacheClearedHint = false }
-                    }
-                } label: {
-                    Text("清理")
-                        .font(BeansFont.appFont(12, .semibold))
-                        .foregroundStyle(Color.beansAmber)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Color.beansAmber.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Divider().opacity(0.35)
-
-            HStack(spacing: 10) {
-                Text("自动清理")
-                    .font(BeansFont.appFont(12))
-                    .foregroundStyle(Color.beansLabel)
-                Spacer()
-                Picker("自动清理", selection: $cacheAutoCleanDays) {
-                    Text("不清理").tag(0)
-                    Text("1 天").tag(1)
-                    Text("3 天").tag(3)
-                    Text("7 天").tag(7)
-                    Text("每次打开").tag(-1)
-                }
-                .pickerStyle(.menu)
-                .tint(Color.beansAmber)
-            }
-            Text("只清试听留下的临时文件（封面、试听音频等），已下载的歌曲和所有设置都不会动。")
-                .font(BeansFont.appFont(10))
-                .foregroundStyle(Color.beansComment)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .task {
-            cacheSizeBytes = TryListenCacheCleaner.currentSize()
-        }
-    }
 
     private var sourceManagerCard: some View {
         Button {
@@ -668,9 +565,6 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showDownloadManager) {
             DownloadLibraryView()
-        }
-        .sheet(isPresented: $showPlaybackDiag) {
-            PlaybackDiagSheet()
         }
         .sheet(isPresented: $showFollowedArtists) {
             FollowedArtistsSheet()
@@ -2055,7 +1949,6 @@ struct AccountHubSheet: View {
 struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
-    @StateObject private var downloadPolicy = DownloadPolicyStore.shared
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var auth: AuthStore
@@ -2095,6 +1988,9 @@ struct SettingsView: View {
     @AppStorage("beans.favoriteDestination") private var favoriteDestinationRaw = FavoriteDestination.local.rawValue
     @AppStorage(BeansHaptics.enabledKey) private var hapticsEnabled = true
     @AppStorage("beans.playback.autoResumeLast") private var autoResumeLastPlayback = false
+    @State private var showPlaybackDiagSheet = false
+    @State private var listenCacheBytes: Int64 = 0
+    @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var listenCacheAutoCleanDays = 7
     @AppStorage("beans.preload.enabled") private var preloadEnabled = true
     @AppStorage("beans.preload.count") private var preloadCount = 3
     @AppStorage("beans.preload.interval") private var preloadInterval = 3
@@ -2563,6 +2459,9 @@ struct SettingsView: View {
             ThirdPartySourceManagerSheet()
                 .environmentObject(theme)
         }
+        .sheet(isPresented: $showPlaybackDiagSheet) {
+            PlaybackDiagSheet()
+        }
         .sheet(isPresented: $showAccountHub) {
             AccountHubSheet()
                 .environmentObject(auth)
@@ -2696,12 +2595,10 @@ struct SettingsView: View {
     private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入 缓存") }
     private var showChangelogSettings: Bool { false }
     private var showSupportSettings: Bool { false }
-    private var showDownloadNamingSettings: Bool { settingsMatches("命名 歌名 歌手 排序 下载 文件") }
-    private var showDownloadPolicySettings: Bool { settingsMatches("下载 换源 策略 音质 顺序 保底 降级") }
     private var hasSettingsSearchResults: Bool {
         showAccountSettings || showAppearanceSettings || showWallpaperSettings || showPlatformSettings
             || showAudioSettings || showPlaybackSettings || showEqualizerSettings
-            || showBackupSettings || showDownloadNamingSettings || showDownloadPolicySettings
+            || showBackupSettings
     }
 
     @ViewBuilder
@@ -4245,133 +4142,6 @@ struct SettingsView: View {
         }
     }
 
-    private var downloadNamingSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "textformat")
-                    .foregroundStyle(Color.beansAmber)
-                Text("下载文件命名")
-                    .font(BeansFont.appFont(15))
-                    .foregroundStyle(Color.beansLabel)
-                Spacer()
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-
-            VStack(spacing: 10) {
-                Picker("下载文件命名", selection: $downloadNameOrder) {
-                    ForEach(DownloadNameOrder.allCases) { order in
-                        Text(order.title).tag(order)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Text("保存到下载目录的歌曲文件会按这个顺序命名，例如「\(DownloadNameOrder.songFirst.title).flac」")
-                    .font(BeansFont.appFont(11))
-                    .foregroundStyle(Color.beansComment)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(14)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-        }
-    }
-
-    private var downloadPolicySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.triangle.branch")
-                    .foregroundStyle(Color.beansAmber)
-                Text("下载换源顺序")
-                    .font(BeansFont.appFont(15))
-                    .foregroundStyle(Color.beansLabel)
-                Spacer()
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-
-            VStack(spacing: 0) {
-                ForEach(Array(downloadPolicy.steps.enumerated()), id: \.element) { index, step in
-                    downloadPolicyRow(step: step, index: index)
-                    if index != downloadPolicy.steps.count - 1 {
-                        Divider()
-                            .overlay(Color.primary.opacity(0.08))
-                            .padding(.leading, 52)
-                    }
-                }
-            }
-            .padding(.vertical, 6)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-
-            Text("下载先按你要的音质、在当前音源当前平台试一次；不行就照这个顺序一路放宽，谁先给得出能下的地址就用谁，全都不行才走保底。")
-                .font(BeansFont.appFont(11))
-                .foregroundStyle(Color.beansComment)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-        }
-    }
-
-    private func downloadPolicyRow(step: DownloadPolicyStep, index: Int) -> some View {
-        let enabled = downloadPolicy.isEnabled(step)
-        let isFirst = index == 0
-        let isLast = index == downloadPolicy.steps.count - 1
-        return HStack(spacing: 12) {
-            Text("\(index + 1)")
-                .font(BeansFont.appFont(13, .semibold))
-                .foregroundStyle(enabled ? Color.beansAmber : Color.beansComment)
-                .frame(width: 20, alignment: .center)
-            Image(systemName: step.icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(enabled ? Color.beansLabel : Color.beansComment)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(step.title)
-                    .font(BeansFont.appFont(14))
-                    .foregroundStyle(enabled ? Color.beansLabel : Color.beansComment)
-                Text(step.detail)
-                    .font(BeansFont.appFont(11))
-                    .foregroundStyle(Color.beansComment)
-            }
-            Spacer(minLength: 8)
-            VStack(spacing: 2) {
-                Button {
-                    BeansHaptics.select()
-                    downloadPolicy.move(step, offset: -1)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isFirst ? Color.beansComment.opacity(0.3) : Color.beansComment)
-                        .frame(width: 22, height: 18)
-                }
-                .buttonStyle(.plain)
-                .disabled(isFirst)
-                Button {
-                    BeansHaptics.select()
-                    downloadPolicy.move(step, offset: 1)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isLast ? Color.beansComment.opacity(0.3) : Color.beansComment)
-                        .frame(width: 22, height: 18)
-                }
-                .buttonStyle(.plain)
-                .disabled(isLast)
-            }
-            Toggle("", isOn: Binding(
-                get: { downloadPolicy.isEnabled(step) },
-                set: { downloadPolicy.setEnabled($0, for: step) }
-            ))
-            .labelsHidden()
-            .tint(Color.beansAmber)
-            .scaleEffect(0.85)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
     private var backupSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
@@ -4438,11 +4208,67 @@ struct SettingsView: View {
                 }
             }
             .disabled(clearingImageCache)
-            backupActionButton(icon: "internaldrive", title: "清理试听缓存") {
+            // 试听缓存：显示占用 + 手动清理 + 自动清理周期
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "internaldrive.fill")
+                        .foregroundStyle(Color.beansAmber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("试听缓存")
+                            .font(BeansFont.appFont(14, .semibold))
+                            .foregroundStyle(Color.beansLabel)
+                        Text(TryListenCacheCleaner.sizeText(listenCacheBytes))
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Spacer()
+                    Button {
+                        BeansHaptics.tap()
+                        _ = TryListenCacheCleaner.clearAll()
+                        listenCacheBytes = TryListenCacheCleaner.currentSize()
+                        backupMessage = "已清理试听缓存（已下载歌曲和设置不受影响）"
+                        ToastCenter.shared.show("已清理试听缓存")
+                    } label: {
+                        Text("清理")
+                            .font(BeansFont.appFont(12, .semibold))
+                            .foregroundStyle(Color.beansAmber)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color.beansAmber.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Divider().opacity(0.35)
+                HStack(spacing: 10) {
+                    Text("自动清理")
+                        .font(BeansFont.appFont(13))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Picker("自动清理", selection: $listenCacheAutoCleanDays) {
+                        Text("不清理").tag(0)
+                        Text("1 天").tag(1)
+                        Text("3 天").tag(3)
+                        Text("7 天").tag(7)
+                        Text("每次打开").tag(-1)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color.beansAmber)
+                }
+                Text("只清试听留下的临时文件（封面、试听音频等），已下载歌曲和所有设置都不会动。")
+                    .font(BeansFont.appFont(10))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .task { listenCacheBytes = TryListenCacheCleaner.currentSize() }
+
+            // 播放诊断：播不出来时看记录到哪一步
+            backupActionButton(icon: "stethoscope", title: "播放诊断") {
                 BeansHaptics.tap()
-                _ = TryListenCacheCleaner.clearAll()
-                backupMessage = "已清理试听缓存（已下载歌曲和设置不受影响）"
-                ToastCenter.shared.show("已清理试听缓存")
+                showPlaybackDiagSheet = true
             }
             if let backupMessage {
                 Text(backupMessage)

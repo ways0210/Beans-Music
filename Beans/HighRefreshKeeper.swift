@@ -45,10 +45,9 @@ final class HighRefreshKeeper {
         displayLink = link
     }
 
+    /// 只做“别掉到 30 帧”的兜底，封顶 60 帧：之前锁 120 帧会让整机一直满帧跑，明显发热。
     private var preferredFrameRateRange: CAFrameRateRange {
-        let maximum = Float(min(120, max(60, UIScreen.main.maximumFramesPerSecond)))
-        let minimum: Float = maximum >= 120 ? 120 : 60
-        return CAFrameRateRange(minimum: minimum, maximum: maximum, preferred: maximum)
+        CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
     }
 
     private func stop() {

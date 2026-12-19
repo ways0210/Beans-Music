@@ -218,6 +218,7 @@ struct GlassBackdrop: View {
 
 /// 全局背景漂浮效果：低频、低对比度绘制，避免遮挡正文和操作控件。
 struct GlobalFloatingEffectView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var theme: ThemeStore
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("beans.globalFloatingEffect") private var effectRaw = BeansGlobalFloatingEffect.off.rawValue
@@ -240,7 +241,7 @@ struct GlobalFloatingEffectView: View {
     var body: some View {
         Group {
             if effect != .off {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: scenePhase != .active)) { timeline in
                 let time = timeline.date.timeIntervalSinceReferenceDate * max(0.25, min(speed, 2.0))
                 let accent = theme.customAccent ?? (colorScheme == .dark ? Color.beansAmber : Color.beansHighlight)
                 let count = max(8, min(64, Int((18 * density).rounded())))

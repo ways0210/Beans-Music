@@ -20,7 +20,7 @@ struct KaraokeLyricText: View {
 
     var body: some View {
         if enabled, isActive, gradient == nil, let words = line.words, !words.isEmpty {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying)) { context in
                 let elapsed = isPlaying
                     ? anchorTime + max(0, context.date.timeIntervalSince(anchorDate))
                     : currentTime

@@ -396,6 +396,8 @@ struct PlayerView: View {
                     .foregroundStyle(palette.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .contentShape(Rectangle())
+                    .onTapGesture { openArtistHome() }
                 PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
                     .padding(.top, 2)
             }

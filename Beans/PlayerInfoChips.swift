@@ -9,9 +9,12 @@ struct PlayerInfoChips: View {
     var accentColor: Color = Color.beansAmber
     /// 唱片模式这类空间紧的地方可以只留音质 + 倍速。
     var showsSourceChip: Bool = true
+    /// 倍速后面那颗「主页」胶囊，点了直接进歌手主页。
+    var showsArtistChip: Bool = true
     var fontSize: CGFloat = 11
 
     @State private var showSourcePicker = false
+    @State private var showArtistHome = false
 
     private let rateOptions: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -110,6 +113,31 @@ struct PlayerInfoChips: View {
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
             }
+
+            if showsArtistChip, beansFirstArtistName(player.currentSong?.artists) != nil {
+                Button {
+                    BeansHaptics.tap()
+                    showArtistHome = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: fontSize - 1, weight: .semibold))
+                        Text("主页")
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .foregroundStyle(textColor.opacity(0.88))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sheet(isPresented: $showArtistHome) {
+            if let name = beansFirstArtistName(player.currentSong?.artists) {
+                ArtistHomeSheet(artistName: name, artistSource: player.currentSong?.source ?? .netease)
+            }
         }
         .sheet(isPresented: $showSourcePicker) {
             PlayerSourcePickerSheet(lockedSourceID: player.lockedSourceID) { id, name in
@@ -119,6 +147,20 @@ struct PlayerInfoChips: View {
             .presentationDetents([.medium, .large])
         }
     }
+}
+
+/// 从「歌手A / 歌手B」这类文本里取第一位歌手名，取不到返回 nil。
+func beansFirstArtistName(_ raw: String?) -> String? {
+    guard let raw else { return nil }
+    let separators = [" / ", "/", "、", ",", "，", " & ", " &", "& ", " feat. ", " Feat. ", " ft. ", " Ft. "]
+    let normalized = separators.reduce(raw) { value, separator in
+        value.replacingOccurrences(of: separator, with: "|")
+    }
+    let first = normalized
+        .split(separator: "|")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .first { !$0.isEmpty }
+    return first.map(String.init)
 }
 
 /// 「聆澜音源(赞助版)[过期: 27-09-01 14:46:47]」→「聆澜音源」

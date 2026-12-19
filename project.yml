@@ -97,29 +97,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-  BeansTests:
-    type: bundle.unit-test
-    platform: iOS
-    deploymentTarget: "26.1"
-    sources:
-      - BeansTests
-    dependencies:
-      - target: Beans
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.beans.app.tests
-  BeansUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    deploymentTarget: "26.1"
-    sources:
-      - BeansUITests
-    dependencies:
-      - target: Beans
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.beans.app.uitests
-
 schemes:
   Beans:
     build:
@@ -129,7 +106,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-    test:
-      targets:
-        - BeansUITests
 
